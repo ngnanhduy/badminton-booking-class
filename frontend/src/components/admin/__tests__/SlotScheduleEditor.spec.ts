@@ -6,11 +6,17 @@ import { draftsFromSlots, slotsFromDrafts } from '@/utils/slotEditor'
 import TimeInput from '@/components/ui/TimeInput.vue'
 import SlotScheduleEditor from '../SlotScheduleEditor.vue'
 
-function render() {
+function render({
+  counts = {} as Record<string, number>,
+  defaultCapacity = 8 as number | null,
+  slotCapacities = {} as Record<string, number>,
+} = {}) {
   const MON = ['Thứ 2 18h - 20h']
-  const drafts = reactive(draftsFromSlots({ slots1: MON, slots2: MON, slots3: MON }))
+  const drafts = reactive(
+    draftsFromSlots({ slots1: MON, slots2: MON, slots3: MON, slotCapacities }),
+  )
   const wrapper = mount(SlotScheduleEditor, {
-    props: { modelValue: drafts, counts: {}, issues: {} },
+    props: { modelValue: drafts, counts, issues: {}, defaultCapacity },
   })
   const button = (text: string) => wrapper.findAll('button').find((b) => b.text() === text)!
   /** The quick-add start and end times are the first two time fields. */
@@ -64,6 +70,48 @@ describe('SlotScheduleEditor', () => {
     await toggles[1]!.trigger('click')
     expect(toggles[1]!.attributes('aria-pressed')).toBe('true')
     expect(slotsFromDrafts(drafts).slotsMakeup).toEqual(['Thứ 2 18h - 20h'])
+  })
+
+  it("shows the default as each slot's places; a number typed in is the slot's own", async () => {
+    const { wrapper, drafts } = render()
+    // The first field belongs to the quick-add form, the second to Monday's slot.
+    const fields = wrapper.findAll('[data-testid="places-input"]')
+    expect(fields).toHaveLength(2)
+    const monday = fields[1]!
+    expect(monday.attributes('placeholder')).toBe('8')
+    expect(monday.attributes('aria-label')).toBe('Sức chứa của ca (mặc định 8)')
+    await monday.setValue('1a2')
+    expect((monday.element as HTMLInputElement).value).toBe('12')
+    expect(slotsFromDrafts(drafts).slotCapacities).toEqual({ 'Thứ 2 18h - 20h': 12 })
+    await monday.setValue('')
+    expect(slotsFromDrafts(drafts).slotCapacities).toEqual({})
+  })
+
+  it('adds slots to several days with the places chosen', async () => {
+    const { wrapper, drafts, button } = render()
+    await button('T3').trigger('click')
+    await wrapper.findAll('[data-testid="places-input"]')[0]!.setValue('4')
+    await button('Thêm vào 1 ngày').trigger('click')
+    expect(slotsFromDrafts(drafts).slotCapacities).toEqual({ 'Thứ 3 18h - 20h': 4 })
+  })
+
+  it('shows places taken out of the limit and warns when bookings are over it', async () => {
+    const { wrapper } = render({
+      counts: { 'Thứ 2 18h - 20h': 3 },
+      slotCapacities: { 'Thứ 2 18h - 20h': 2 },
+    })
+    expect(wrapper.text()).toContain('3/2 đã đăng ký')
+    expect(wrapper.text()).toContain('Đã có 3 học viên đăng ký, nhiều hơn 2 chỗ.')
+    await wrapper.findAll('[data-testid="places-input"]')[1]!.setValue('')
+    // Back to the default (8).
+    expect(wrapper.text()).toContain('3/8 đã đăng ký')
+    expect(wrapper.text()).not.toContain('nhiều hơn')
+  })
+
+  it('shows no limit when the week has no default', () => {
+    const { wrapper } = render({ counts: { 'Thứ 2 18h - 20h': 3 }, defaultCapacity: null })
+    expect(wrapper.findAll('[data-testid="places-input"]')[1]!.attributes('placeholder')).toBe('∞')
+    expect(wrapper.text()).toContain('3 đã đăng ký')
   })
 
   it("can't add until a day is chosen and the time is valid", async () => {

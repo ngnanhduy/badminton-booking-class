@@ -53,15 +53,22 @@ const stats = computed(() => {
         : t('schedule.statBusiestNone'),
       icon: Flame,
     },
-    {
-      label: t('schedule.statCapacity'),
-      value: config.capacity
-        ? t('schedule.statCapacityValue', { n: config.capacity }, config.capacity)
-        : t('schedule.unlimited'),
-      hint: config.capacity ? t('schedule.capacityHint') : t('schedule.capacityNone'),
-      icon: Gauge,
-    },
+    { label: t('schedule.statCapacity'), ...capacityStat.value, icon: Gauge },
   ]
+})
+
+/** "8 people" when every slot has the same limit, else "6–10 people" (or unlimited). */
+const capacityStat = computed(() => {
+  const range = schedule.capacityRange
+  if (!range) return { value: t('schedule.unlimited'), hint: t('schedule.capacityNone') }
+  const { min, max, unlimited } = range
+  return {
+    value:
+      min === max
+        ? t('schedule.statCapacityValue', { n: max }, max)
+        : t('schedule.statCapacityRange', { min, max }),
+    hint: min === max && !unlimited ? t('schedule.capacityHint') : t('schedule.capacityVaries'),
+  }
 })
 
 const updatedAt = computed(() => (schedule.lastUpdated ? formatTime(schedule.lastUpdated) : ''))
@@ -176,7 +183,7 @@ const updatedAt = computed(() => (schedule.lastUpdated ? formatTime(schedule.las
           <ScheduleMatrix
             :slots="schedule.allSlots"
             :counts="schedule.config.counts"
-            :capacity="schedule.capacity"
+            :capacity-of="schedule.capacityOf"
             :occupancy-of="schedule.occupancyOf"
             :week="schedule.config"
           />
@@ -190,11 +197,11 @@ const updatedAt = computed(() => (schedule.lastUpdated ? formatTime(schedule.las
               <span class="size-2.5 rounded-sm bg-brand-400" aria-hidden="true" />
               {{ t('common.available') }}
             </li>
-            <li v-if="schedule.capacity" class="flex items-center gap-1.5">
+            <li v-if="schedule.hasLimits" class="flex items-center gap-1.5">
               <span class="size-2.5 rounded-sm bg-amber-400" aria-hidden="true" />
               {{ t('schedule.fillingLegend') }}
             </li>
-            <li v-if="schedule.capacity" class="flex items-center gap-1.5">
+            <li v-if="schedule.hasLimits" class="flex items-center gap-1.5">
               <span class="size-2.5 rounded-sm bg-rose-400" aria-hidden="true" />
               {{ t('common.full') }}
             </li>

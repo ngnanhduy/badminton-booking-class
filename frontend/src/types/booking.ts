@@ -36,8 +36,13 @@ export interface ScheduleConfig {
    * Empty (or left out by older servers) = no make-up classes this week.
    */
   slotsMakeup?: string[]
-  /** Max students per slot, or `null` for unlimited. */
+  /** Default max students per slot, or `null` for unlimited. */
   capacity: number | null
+  /**
+   * Max students of the slots that have their own limit, by label; other slots use
+   * `capacity`. Left out by older servers (every slot uses `capacity`).
+   */
+  slotCapacities?: Record<string, number>
   /** The admin's on/off switch. Use `status` to know whether bookings are accepted now. */
   open: boolean
   /** Registration window of the current week (ISO date-time), or null when unbounded. */

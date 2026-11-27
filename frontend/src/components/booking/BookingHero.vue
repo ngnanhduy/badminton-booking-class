@@ -7,7 +7,7 @@ import { usePages } from '@/composables/usePages'
 import { formatWhen } from '@/i18n/format'
 import { useScheduleStore } from '@/stores/schedule'
 import type { ScheduleConfig } from '@/types/booking'
-import { mergeSlots, sessionSlots } from '@/utils/slots'
+import { capacityRange, mergeSlots, sessionSlots } from '@/utils/slots'
 
 const props = defineProps<{ config: ScheduleConfig | null }>()
 const { t } = useI18n()
@@ -25,11 +25,24 @@ const statusText = computed(() => {
 const stats = computed(() => {
   const c = props.config
   if (!c) return []
-  const slots = mergeSlots(...sessionSlots(c)).length
+  const slots = mergeSlots(...sessionSlots(c))
+  // "8" when every slot has the same limit, else "6–10".
+  const places = capacityRange(
+    c,
+    slots.map((s) => s.value),
+  )
   return [
     { icon: Users, value: c.totalBookings, label: t('hero.students', c.totalBookings) },
-    { icon: CalendarDays, value: slots, label: t('hero.slots', slots) },
-    ...(c.capacity ? [{ icon: Gauge, value: c.capacity, label: t('hero.capacity') }] : []),
+    { icon: CalendarDays, value: slots.length, label: t('hero.slots', slots.length) },
+    ...(places
+      ? [
+          {
+            icon: Gauge,
+            value: places.min === places.max ? places.max : `${places.min}–${places.max}`,
+            label: t('hero.capacity'),
+          },
+        ]
+      : []),
   ]
 })
 </script>

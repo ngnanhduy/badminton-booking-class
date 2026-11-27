@@ -44,7 +44,10 @@ export interface Week {
   slots3: string[]
   /** Slots offered for a make-up class (empty = none that week). */
   slotsMakeup: string[]
+  /** Default places per slot, or null for no limit. */
   capacity: number | null
+  /** Places of the slots that have their own limit, by label (others use `capacity`). */
+  slotCapacities: Record<string, number>
   /** Registration switch. Only one week can be open at a time. */
   open: boolean
   opensAt: string | null
@@ -84,6 +87,7 @@ export type WeekInput = Partial<
     | 'slots3'
     | 'slotsMakeup'
     | 'capacity'
+    | 'slotCapacities'
     | 'open'
     | 'opensAt'
     | 'closesAt'

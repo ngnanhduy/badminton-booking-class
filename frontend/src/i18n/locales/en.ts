@@ -242,6 +242,8 @@ const en: Messages = {
     statBusiestNone: 'no bookings yet',
     statCapacity: 'Places per slot',
     statCapacityValue: '{n} person | {n} people',
+    statCapacityRange: '{min}–{max} people',
+    capacityVaries: 'depends on the slot',
     unlimited: 'Unlimited',
     capacityHint: 'maximum',
     capacityNone: 'no limit set',
@@ -509,14 +511,22 @@ const en: Messages = {
     perWeekHint: 'Each week has its own settings. Old weeks are kept.',
     open: 'Booking open',
     openHint: 'Turn off to stop bookings and changes for this week.',
-    capacity: 'Places per slot',
+    capacity: 'Default places per slot',
     capacityPlaceholder: 'Unlimited',
     capacityHint: 'Leave empty for no limit.',
-    capacityError: 'Enter a positive whole number, or leave it empty for no limit.',
+    capacityError: 'Enter a whole number from 1 to 999, or leave it empty for no limit.',
+    placesTitle: 'Places per slot',
+    placesIntro:
+      "Every slot takes the default number of students. To give a slot its own number, type it in that slot's places field below; clear the field to use the default again.",
+    placesAllDefault: 'The slot uses the default. | All {n} slots use the default.',
+    placesCustom:
+      '{custom} of {n} slots has its own number. | {custom} of {n} slots have their own number.',
+    placesTotal: '{n} place in total | {n} places in total',
+    placesReset: 'Use the default for all',
+    unsaved: 'Unsaved changes',
     rules: 'Class rules',
     rulesHint: 'One rule per line.',
     slotsSection: 'Class schedule',
-    classSection: 'Places and rules',
     copyFrom: 'Copy settings from',
     copy: 'Copy',
     copyHint:
@@ -600,6 +610,12 @@ const en: Messages = {
     sessionsLabel: 'Offered for sessions and make-up classes',
     makeup: 'Make-up class',
     booked: '{n} booked',
+    bookedOf: '{n}/{max} booked',
+    places: 'Places',
+    placesLabel: 'Places in this slot (default {n})',
+    placesLabelUnlimited: 'Places in this slot (default: no limit)',
+    overbooked:
+      '{n} student has already booked, more than the {max} places. They keep their place, but no one else can book. | {n} students have already booked, more than the {max} places. They keep their places, but no one else can book.',
     remove: 'Remove slot',
     undo: 'Undo',
     removed: 'This slot will be removed when you save.',
@@ -620,11 +636,13 @@ const en: Messages = {
       noSession: 'Turn on at least one session (1, 2, 3) or Make-up.',
       duplicate: 'Same time as another slot that day.',
       textRequired: 'Enter a name for the slot.',
+      placesInvalid:
+        'Places must be a whole number from 1 to 999. Leave it empty to use the default.',
     },
     quick: {
       title: 'Add a slot to several days',
       intro:
-        'Set the time, pick the days, then press Add. Days that already have this time keep their slot.',
+        'Set the time, pick the days, then press Add. Leave Places empty to use the default. Days that already have this time keep their slot.',
       time: 'Time',
       days: 'Days',
       allDays: 'Whole week',
@@ -635,6 +653,8 @@ const en: Messages = {
       added: 'Added {n} slot. | Added {n} slots.',
       existing:
         '{n} day already had this slot, so only the chosen sessions were turned on. | {n} days already had this slot, so only the chosen sessions were turned on.',
+      existingPlaces:
+        '{n} day already had this slot, so only the chosen sessions and places were applied. | {n} days already had this slot, so only the chosen sessions and places were applied.',
     },
   },
   adminUsers: {

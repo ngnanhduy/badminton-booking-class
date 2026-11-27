@@ -30,7 +30,7 @@ const blockingWeek = computed(() =>
 )
 
 const form = reactive({ startDate: '', weekLabel: '', open: false, opensAt: '', closesAt: '' })
-/** Week whose slots, rules and capacity the new week starts with. */
+/** Week whose slots, rules and places the new week starts with. */
 const copyFromId = ref('')
 const copyOptions = computed(() =>
   weeks.value.map((w) => ({
@@ -83,6 +83,7 @@ async function create() {
         slots3: source.slots3,
         slotsMakeup: source.slotsMakeup,
         capacity: source.capacity,
+        slotCapacities: source.slotCapacities,
       }),
       open: form.open,
       opensAt: form.open ? fromLocalInput(form.opensAt) : null,

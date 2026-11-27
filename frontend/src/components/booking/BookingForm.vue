@@ -286,7 +286,7 @@ async function onSubmit() {
               "
               :days="activeDays"
               :selected="booking.form.slots[booking.activeSession] ?? ''"
-              :capacity="schedule.capacity"
+              :capacity-of="schedule.capacityOf"
               :counts="schedule.config?.counts ?? {}"
               :taken-by="sessionUse.slots"
               :day-taken-by="sessionUse.days"
@@ -302,7 +302,7 @@ async function onSubmit() {
         </p>
 
         <ul
-          v-if="schedule.capacity"
+          v-if="schedule.hasLimits"
           class="mt-4 flex flex-wrap gap-x-4 gap-y-1 text-xs text-zinc-500 dark:text-zinc-400"
           :aria-label="t('common.legend')"
         >
@@ -373,7 +373,7 @@ async function onSubmit() {
             panel-id="makeup-panel"
             :days="makeupDays"
             :selected="booking.form.makeupSlot"
-            :capacity="schedule.capacity"
+            :capacity-of="schedule.capacityOf"
             :counts="schedule.config?.counts ?? {}"
             :taken-by="makeupUse.slots"
             :day-taken-by="makeupUse.days"

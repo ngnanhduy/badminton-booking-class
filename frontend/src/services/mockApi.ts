@@ -11,7 +11,7 @@ import type {
   SubmitResponse,
 } from '@/types/booking'
 import { normalizeContact } from '@/utils/contact'
-import { parseSlot } from '@/utils/slots'
+import { parseSlot, slotCapacity } from '@/utils/slots'
 import type { BookingApi } from './api'
 import { ApiError, type ErrorParams } from './errors'
 
@@ -89,6 +89,8 @@ export function createDemoConfig(): ScheduleConfig {
       'Chủ nhật 10h - 12h',
     ],
     capacity: 8,
+    // A bigger weekend class, and a small afternoon one.
+    slotCapacities: { 'Chủ nhật 10h - 12h': 12, 'Thứ 3 14h - 16h': 4 },
     open: true,
     opensAt: null,
     closesAt: null,
@@ -377,15 +379,14 @@ export function createMockApi(latencyMs = 600): BookingApi {
         )
       }
 
-      if (config.capacity) {
-        for (const slot of wanted) {
-          // Keeping a place the student already has takes no new one, even in a full slot.
-          if (previous.includes(slot)) continue
-          if ((config.counts[slot] ?? 0) >= config.capacity) {
-            throw fail(409, 'SLOT_FULL', `Ca "${slot}" đã đủ người, vui lòng chọn ca khác.`, {
-              slot,
-            })
-          }
+      for (const slot of wanted) {
+        // Keeping a place the student already has takes no new one, even in a full slot.
+        if (previous.includes(slot)) continue
+        const capacity = slotCapacity(config, slot)
+        if (capacity !== null && (config.counts[slot] ?? 0) >= capacity) {
+          throw fail(409, 'SLOT_FULL', `Ca "${slot}" đã đủ người, vui lòng chọn ca khác.`, {
+            slot,
+          })
         }
       }
 

@@ -3,9 +3,11 @@ import { describe, expect, it } from 'vitest'
 import {
   addSlotToDays,
   draftsFromSlots,
+  effectivePlaces,
   labelOf,
   MAKEUP,
   newDraft,
+  placesOf,
   slotsFromDrafts,
   templateIssue,
   validateDrafts,
@@ -148,6 +150,7 @@ describe('slot editor', () => {
       start: '20:00',
       end: '22:00',
       sessions: [true, false, false, false],
+      capacity: '',
     })
     expect(result).toEqual({ added: 3, existing: 0 })
     const { slots1, slots2 } = slotsFromDrafts(drafts)
@@ -172,6 +175,7 @@ describe('slot editor', () => {
       start: '18:00',
       end: '20:00',
       sessions: [false, false, true, false],
+      capacity: '',
     })
     expect(result).toEqual({ added: 1, existing: 1 })
     expect(drafts).toHaveLength(6)
@@ -187,6 +191,7 @@ describe('slot editor', () => {
       start: '18:00',
       end: '20:00',
       sessions: [true, true, true, true] as SessionFlags,
+      capacity: '',
     }
     expect(templateIssue(base)).toBeNull()
     expect(templateIssue({ ...base, end: '' })).toBe('timeRequired')
@@ -205,5 +210,72 @@ describe('slot editor', () => {
     drafts[0]!.start = '20:00'
     drafts[0]!.end = '22:00'
     expect(validateDrafts(drafts).issues).toEqual({ [drafts[0]!.key]: 'duplicate' })
+  })
+})
+
+describe('places per slot', () => {
+  const MON = 'Thứ 2 18h - 20h'
+  const WED = 'Thứ 4 18h - 20h'
+
+  it('reads places as typed: empty = default, invalid = NaN', () => {
+    expect(placesOf('')).toBeNull()
+    expect(placesOf(' 12 ')).toBe(12)
+    for (const bad of ['0', '-1', '1.5', '1000', 'abc']) expect(placesOf(bad)).toBeNaN()
+    expect(effectivePlaces({ capacity: '' }, 8)).toBe(8)
+    expect(effectivePlaces({ capacity: '3' }, 8)).toBe(3)
+    expect(effectivePlaces({ capacity: '' }, null)).toBeNull()
+  })
+
+  it("loads each slot's own number and saves only those", () => {
+    const drafts = draftsFromSlots({ ...lists([MON, WED], [MON]), slotCapacities: { [WED]: 4 } })
+    expect(drafts.map((d) => d.capacity)).toEqual(['', '4'])
+    drafts[0]!.capacity = '12'
+    drafts[1]!.capacity = '' // back to the default
+    expect(slotsFromDrafts(drafts).slotCapacities).toEqual({ [MON]: 12 })
+  })
+
+  it('keeps the number on a slot whose time changes, under its new label', () => {
+    const drafts = draftsFromSlots({ ...lists([MON], [MON]), slotCapacities: { [MON]: 5 } })
+    drafts[0]!.start = '19:00'
+    drafts[0]!.end = '21:00'
+    expect(slotsFromDrafts(drafts)).toMatchObject({
+      slotCapacities: { 'Thứ 2 19h - 21h': 5 },
+      renames: [{ from: MON, to: 'Thứ 2 19h - 21h' }],
+    })
+  })
+
+  it('drops the number of a removed slot and new slots start at the default', () => {
+    const drafts = draftsFromSlots({
+      ...lists([MON, WED], [MON]),
+      slotCapacities: { [MON]: 5, [WED]: 6 },
+    })
+    drafts[1]!.removed = true
+    drafts.push(newDraft(0, drafts[0]))
+    expect(drafts[2]!.capacity).toBe('')
+    expect(slotsFromDrafts(drafts).slotCapacities).toEqual({ [MON]: 5 })
+  })
+
+  it('flags invalid places, on untouched slots too', () => {
+    const drafts = draftsFromSlots(lists([MON], [MON]))
+    drafts[0]!.capacity = '0'
+    expect(validateDrafts(drafts).issues).toEqual({ [drafts[0]!.key]: 'placesInvalid' })
+    expect(slotsFromDrafts(drafts).slotCapacities).toEqual({})
+  })
+
+  it('adds several days with the same places and applies them to slots a day already has', () => {
+    const drafts = draftsFromSlots(lists([MON], [MON]))
+    const template = {
+      days: [0, 2],
+      start: '18:00',
+      end: '20:00',
+      sessions: [true, true, true, false] as SessionFlags,
+      capacity: '10',
+    }
+    expect(templateIssue({ ...template, capacity: '0' })).toBe('placesInvalid')
+    expect(addSlotToDays(drafts, template)).toEqual({ added: 1, existing: 1 })
+    expect(slotsFromDrafts(drafts).slotCapacities).toEqual({ [MON]: 10, [WED]: 10 })
+    // Empty places leave the slots a day already has as they are.
+    addSlotToDays(drafts, { ...template, capacity: '' })
+    expect(slotsFromDrafts(drafts).slotCapacities).toEqual({ [MON]: 10, [WED]: 10 })
   })
 })

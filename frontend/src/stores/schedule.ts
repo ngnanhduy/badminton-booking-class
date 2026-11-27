@@ -5,7 +5,14 @@ import { useIntervalFn, useNow } from '@vueuse/core'
 import { t } from '@/i18n'
 import { api, errorMessage } from '@/services/api'
 import type { RegistrationStatus, ScheduleConfig } from '@/types/booking'
-import { groupByDay, makeupSlots, mergeSlots, sessionSlots } from '@/utils/slots'
+import {
+  capacityRange as computeCapacityRange,
+  groupByDay,
+  makeupSlots,
+  mergeSlots,
+  sessionSlots,
+  slotCapacity,
+} from '@/utils/slots'
 import { fromDateInput, pastWeekdays, toDateInput } from '@/utils/week'
 
 type LoadStatus = 'idle' | 'loading' | 'ready' | 'error'
@@ -44,7 +51,6 @@ export const useScheduleStore = defineStore('schedule', () => {
   const pastDays = computed(() =>
     config.value ? pastWeekdays(config.value, fromDateInput(today.value)!) : new Set<number>(),
   )
-  const capacity = computed(() => config.value?.capacity ?? null)
   /** Slots offered for each session, grouped by day: [session 1, session 2, session 3]. */
   const sessionDays = computed(() => sessionSlots(config.value).map((list) => groupByDay(list)))
   /** Slots offered for a make-up class, grouped by day (empty = no make-up classes). */
@@ -57,6 +63,15 @@ export const useScheduleStore = defineStore('schedule', () => {
   const totalSeatsTaken = computed(() =>
     Object.values(config.value?.counts ?? {}).reduce((sum, n) => sum + n, 0),
   )
+  /** Fewest and most places over the week's slots (null when no slot has a limit). */
+  const capacityRange = computed(() =>
+    computeCapacityRange(
+      config.value,
+      allSlots.value.map((s) => s.value),
+    ),
+  )
+  /** Whether any slot has a limit (to show "filling up" / "full" legends). */
+  const hasLimits = computed(() => capacityRange.value !== null)
 
   function daysForSession(index: number) {
     return sessionDays.value[index] ?? []
@@ -66,15 +81,22 @@ export const useScheduleStore = defineStore('schedule', () => {
     return config.value?.counts[slot] ?? 0
   }
 
+  /** Max students in a slot: its own limit, else the week's default (null = no limit). */
+  function capacityOf(slot: string): number | null {
+    return slotCapacity(config.value, slot)
+  }
+
   function isFull(slot: string): boolean {
-    return capacity.value !== null && countOf(slot) >= capacity.value
+    const capacity = capacityOf(slot)
+    return capacity !== null && countOf(slot) >= capacity
   }
 
   function occupancyOf(slot: string): Occupancy {
     const count = countOf(slot)
-    if (capacity.value === null) return count ? 'available' : 'empty'
-    if (count >= capacity.value) return 'full'
-    if (count / capacity.value >= 0.75) return 'filling'
+    const capacity = capacityOf(slot)
+    if (capacity === null) return count ? 'available' : 'empty'
+    if (count >= capacity) return 'full'
+    if (count / capacity >= 0.75) return 'filling'
     return count ? 'available' : 'empty'
   }
 
@@ -109,7 +131,8 @@ export const useScheduleStore = defineStore('schedule', () => {
     registration,
     isOpen,
     pastDays,
-    capacity,
+    capacityRange,
+    hasLimits,
     sessionDays,
     makeupDays,
     offersMakeup,
@@ -117,6 +140,7 @@ export const useScheduleStore = defineStore('schedule', () => {
     totalSeatsTaken,
     daysForSession,
     countOf,
+    capacityOf,
     isFull,
     occupancyOf,
     setConfig,

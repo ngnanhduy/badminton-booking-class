@@ -5,7 +5,7 @@ import { attendance, bookings, weeks, type BookingRow } from '../../db/schema.js
 import { normalizeContact, normalizeName } from '../../lib/contact.js'
 import { blindIndex, decrypt, encrypt, type Keyring } from '../../lib/crypto.js'
 import { badRequest, conflict, notFound } from '../../lib/errors.js'
-import { dayLabel, findSameDay, slotDate } from '../../lib/slots.js'
+import { dayLabel, findSameDay, slotCapacity, slotDate } from '../../lib/slots.js'
 import { localTime, startDateFromLabel } from '../../lib/time.js'
 import type { AppDeps } from '../../types.js'
 import { audit, type AuditActor } from '../audit/audit.service.js'
@@ -171,15 +171,20 @@ export async function submitBooking(deps: AppDeps, input: SubmitBookingInput) {
       )
     }
 
-    if (s.capacity) {
+    // Each slot has its own limit, or the week's default (no limit when neither is set).
+    // Keeping a place the student already has takes no new one, even if the slot is now
+    // over capacity (e.g. the admin lowered it).
+    const limited = booked
+      .filter((slot) => !held.includes(slot))
+      .map((slot) => ({ slot, places: slotCapacity(s, slot) }))
+      .filter((l): l is { slot: string; places: number } => l.places !== null)
+    if (limited.length) {
       const { counts } = await countSlots(tx, s.weekLabel, existing?.id)
-      for (const slot of booked) {
-        // Keeping a place the student already has takes no new one, even if the slot is now
-        // over capacity (e.g. the admin lowered it).
-        if (held.includes(slot)) continue
-        if ((counts[slot] ?? 0) >= s.capacity) {
-          throw conflict('SLOT_FULL', `Ca "${slot}" đã đủ người, vui lòng chọn ca khác.`, { slot })
-        }
+      const full = limited.find(({ slot, places }) => (counts[slot] ?? 0) >= places)
+      if (full) {
+        throw conflict('SLOT_FULL', `Ca "${full.slot}" đã đủ người, vui lòng chọn ca khác.`, {
+          slot: full.slot,
+        })
       }
     }
 

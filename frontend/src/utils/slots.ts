@@ -106,6 +106,32 @@ export function sessionSlots(
   return [config.slots1, config.slots2, config.slots3 ?? config.slots2]
 }
 
+type Limits = Pick<ScheduleConfig, 'capacity' | 'slotCapacities'>
+
+/** Max students in a slot: its own limit, else the week's default (null = no limit). */
+export function slotCapacity(config: Limits | null | undefined, slot: string): number | null {
+  if (!config) return null
+  const own = config.slotCapacities?.[slot]
+  return own && own > 0 ? own : config.capacity
+}
+
+/** The range of places over `slots`: fewest and most of the limited ones, and how many are unlimited. */
+export function capacityRange(config: Limits | null | undefined, slots: readonly string[]) {
+  let min = Infinity
+  let max = 0
+  let unlimited = 0
+  for (const slot of slots) {
+    const n = slotCapacity(config, slot)
+    if (n === null) unlimited++
+    else {
+      min = Math.min(min, n)
+      max = Math.max(max, n)
+    }
+  }
+  /** null when no slot has a limit. */
+  return max ? { min, max, unlimited } : null
+}
+
 /** Slot labels offered for a make-up class (older servers have none). */
 export function makeupSlots(
   config: Pick<ScheduleConfig, 'slotsMakeup'> | null | undefined,

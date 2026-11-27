@@ -43,4 +43,5 @@ export const DEFAULT_WEEK = {
   slots3: LATER_SESSION_SLOTS,
   slotsMakeup: LATER_SESSION_SLOTS,
   capacity: 8 as number | null,
+  slotCapacities: {} as Record<string, number>,
 }

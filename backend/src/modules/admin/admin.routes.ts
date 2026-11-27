@@ -24,6 +24,9 @@ const IsoDateTime = z.iso
 
 const SlotLabel = z.string().trim().min(1).max(100)
 
+/** Highest places a slot can have (mirrors the admin form). */
+const MAX_PLACES = 999
+
 /** Settings of a week; every field optional (only the given ones change). */
 const WeekFields = z
   .object({
@@ -36,7 +39,12 @@ const WeekFields = z
     slots3: z.array(SlotLabel).min(1).max(50),
     /** Slots offered for a make-up class; empty = no make-up classes that week. */
     slotsMakeup: z.array(SlotLabel).max(50),
-    capacity: z.number().int().positive().nullable(),
+    /** Default places per slot; null = no limit. */
+    capacity: z.number().int().positive().max(MAX_PLACES).nullable(),
+    /** Places of the slots that have their own limit, by label; other slots use `capacity`. */
+    slotCapacities: z
+      .record(SlotLabel, z.number().int().positive().max(MAX_PLACES))
+      .refine((limits) => Object.keys(limits).length <= 200, 'Quá nhiều ca.'),
     open: z.boolean(),
     opensAt: IsoDateTime,
     closesAt: IsoDateTime,
@@ -176,7 +184,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
   app.get('/weeks', async () => ({ weeks: await listWeeks(app.deps.db) }))
 
   /**
-   * Creates a week. Slots, rules and capacity not given are copied from the latest week.
+   * Creates a week. Slots, rules and places not given are copied from the latest week.
    * With `open: true` it fails (WEEK_ALREADY_OPEN) while another week is open.
    */
   app.post('/weeks', async (request, reply) => {

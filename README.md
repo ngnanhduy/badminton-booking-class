@@ -79,7 +79,7 @@ UI-only work, with no backend: set `VITE_DEMO=true` in `frontend/.env.local`.
 | Who | Gets |
 | --- | --- |
 | Students (no account) | Book, look up, change or delete their own booking; check in to today's class at `/diem-danh` |
-| **Admin** (`admin`) | Admin page `/quan-tri`: bookings of any week with contacts, CSV export, deleting bookings, attendance, weeks (create, open/close registration, history), per-week settings (slots, capacity, opening time), admin accounts (add, reset password, delete). On the members page `/hoc-vien`: **Hiện SĐT / email** shows each student's phone or email (each view is audited) |
+| **Admin** (`admin`) | Admin page `/quan-tri`: bookings of any week with contacts, CSV export, deleting bookings, attendance, weeks (create, open/close registration, history), per-week settings (slots, places per slot with a default, opening time), admin accounts (add, reset password, delete). On the members page `/hoc-vien`: **Hiện SĐT / email** shows each student's phone or email (each view is audited) |
 
 Permissions are checked by the API on every request; the Vue route guards only decide what to
 show. To protect a new admin-only API route, call `requireRole(request, ['admin'])` (or register
@@ -138,11 +138,12 @@ plain text, so you can edit slots, capacity and opening times directly there.
 ### Each week
 
 On **Quản trị → Cài đặt lớp → Mở / đóng tuần**, press **Tạo tuần mới** and pick the week in the
-calendar (slots, rules and capacity are copied from the latest week). Then turn **Mở đăng ký** off
+calendar (slots, rules and places are copied from the latest week). Then turn **Mở đăng ký** off
 for the current week and on for the new one, optionally from a set time. Only one week can be open
 for registration; the home page shows that week. Old weeks stay in the list on the left, with
 their settings, bookings and attendance. A week's class times, places per slot and rules are on
-the **Giờ học** tab.
+the **Giờ học** tab: **Sức chứa mặc định mỗi ca** applies to every slot, and a number typed in a
+slot's own places field overrides it for that slot (clear the field to go back to the default).
 Bookings are grouped by week, so per-slot counts start again from zero.
 
 ## API (`/api/v1`)
@@ -174,7 +175,7 @@ The phone or email always travels in a POST body, never in the URL. Errors retur
 - `DELETE /bookings/:id`
 - `GET /weeks`: every week (history included) with its settings and counts
 - `POST /weeks` with body `{ weekLabel, startDate?, open?, opensAt?, closesAt?, … }`: create a week; `open: true` fails with `WEEK_ALREADY_OPEN` while another week is open
-- `PUT /weeks/:id`: change a week's label, start date, slots, rules, capacity, open/close or opening times. `slotRenames: [{ from, to }]` moves that week's bookings and attendance when a slot's time changes; `GET /weeks` returns per-slot booking `counts`
+- `PUT /weeks/:id`: change a week's label, start date, slots, rules, places, open/close or opening times. `capacity` is the default places per slot (null = no limit) and `slotCapacities: { [slot]: places }` the slots with their own limit (limits of slots the week no longer has are dropped). `slotRenames: [{ from, to }]` moves that week's bookings, attendance and own limit when a slot's time changes; `GET /weeks` returns per-slot booking `counts`
 - `GET /attendance?week=`, `PUT /attendance`: attendance marks (self check-ins have `self: true`)
 - `PUT /settings`: same as `PUT /weeks/:id` for the week shown on the home page
 - `GET /users`: admin accounts with last sign-in

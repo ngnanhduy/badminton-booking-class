@@ -13,7 +13,8 @@ const { t } = useI18n()
 const props = defineProps<{
   slots: Slot[]
   counts: Record<string, number>
-  capacity: number | null
+  /** Max students in a slot (null = no limit). */
+  capacityOf: (slot: string) => number | null
   occupancyOf: (slot: string) => Occupancy
   /** The week shown, to put a date on each day. */
   week: { weekLabel: string; startDate: string | null }
@@ -78,16 +79,19 @@ const TONES: Record<Occupancy, string> = {
 }
 
 const countOf = (slot: Slot) => props.counts[slot.value] ?? 0
+const capacity = (slot: Slot) => props.capacityOf(slot.value)
 
 function statusLabel(slot: Slot) {
   const count = countOf(slot)
-  if (props.capacity === null) return count ? t('matrix.registered') : t('matrix.nobody')
-  if (count >= props.capacity) return t('matrix.full')
-  return t('matrix.seatsLeft', { n: props.capacity - count })
+  const max = capacity(slot)
+  if (max === null) return count ? t('matrix.registered') : t('matrix.nobody')
+  if (count >= max) return t('matrix.full')
+  return t('matrix.seatsLeft', { n: max - count })
 }
 
 function cellTitle(slot: Slot) {
-  const count = `${countOf(slot)}${props.capacity ? '/' + props.capacity : ''}`
+  const max = capacity(slot)
+  const count = `${countOf(slot)}${max ? '/' + max : ''}`
   return t('matrix.cellTitle', { slot: slot.value, count })
 }
 </script>
@@ -163,18 +167,18 @@ function cellTitle(slot: Slot) {
             >
               <span class="text-lg leading-none font-bold tabular-nums">
                 {{ countOf(cell.slot)
-                }}<span v-if="capacity" class="text-xs font-medium opacity-60"
-                  >/{{ capacity }}</span
+                }}<span v-if="capacity(cell.slot)" class="text-xs font-medium opacity-60"
+                  >/{{ capacity(cell.slot) }}</span
                 >
               </span>
               <span class="mt-1 truncate text-[0.6875rem] font-medium">
                 {{ statusLabel(cell.slot) }}
               </span>
               <OccupancyMeter
-                v-if="capacity"
+                v-if="capacity(cell.slot)"
                 class="mt-auto"
                 :count="countOf(cell.slot)"
-                :capacity="capacity"
+                :capacity="capacity(cell.slot)"
               />
             </div>
             <div v-else class="h-[4.75rem] rounded-xl bg-zinc-950/[0.02] dark:bg-white/[0.015]">
@@ -223,16 +227,18 @@ function cellTitle(slot: Slot) {
             </span>
           </span>
           <OccupancyMeter
-            v-if="capacity"
+            v-if="capacity(slot)"
             class="min-w-0 flex-1"
             :count="countOf(slot)"
-            :capacity="capacity"
+            :capacity="capacity(slot)"
           />
           <span v-else class="flex-1" />
           <span class="shrink-0 text-right">
             <span class="block text-base leading-tight font-bold tabular-nums">
               {{ countOf(slot)
-              }}<span v-if="capacity" class="text-xs font-medium opacity-60">/{{ capacity }}</span>
+              }}<span v-if="capacity(slot)" class="text-xs font-medium opacity-60"
+                >/{{ capacity(slot) }}</span
+              >
             </span>
             <span class="block text-[0.6875rem] font-medium whitespace-nowrap">
               {{ statusLabel(slot) }}

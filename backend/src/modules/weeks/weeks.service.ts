@@ -5,6 +5,7 @@ import type { Db } from '../../db/client.js'
 import { DEFAULT_WEEK } from '../../db/defaults.js'
 import { attendance, bookings, weeks, type WeekRow } from '../../db/schema.js'
 import { badRequest, conflict, notFound } from '../../lib/errors.js'
+import { keepSlotCapacities } from '../../lib/slots.js'
 import { audit } from '../audit/audit.service.js'
 
 type Reader = Pick<Db, 'select'>
@@ -58,7 +59,10 @@ export interface WeekDto {
   slots3: string[]
   /** Slot labels offered for a make-up class (empty = none this week). */
   slotsMakeup: string[]
+  /** Default places per slot (null = no limit). */
   capacity: number | null
+  /** Places of the slots that have their own limit, by label (others use `capacity`). */
+  slotCapacities: Record<string, number>
   open: boolean
   opensAt: string | null
   closesAt: string | null
@@ -77,6 +81,7 @@ export function toWeekDto(w: WeekRow): WeekDto {
     slots3: w.slots3,
     slotsMakeup: w.slotsMakeup,
     capacity: w.capacity,
+    slotCapacities: w.slotCapacities,
     open: w.open,
     opensAt: w.opensAt?.toISOString() ?? null,
     closesAt: w.closesAt?.toISOString() ?? null,
@@ -160,7 +165,13 @@ export interface WeekInput {
   slots3: string[]
   /** Slots offered for a make-up class (may be empty). */
   slotsMakeup: string[]
+  /** Default places per slot (null = no limit). */
   capacity: number | null
+  /**
+   * Places of the slots that have their own limit, by label (the new labels when slots are
+   * renamed in the same change). Limits of labels the week doesn't have are dropped.
+   */
+  slotCapacities: Record<string, number>
   open: boolean
   opensAt: Date | null
   closesAt: Date | null
@@ -177,6 +188,22 @@ export interface SlotRename {
 }
 
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0]
+
+const SLOT_LISTS = ['slots1', 'slots2', 'slots3', 'slotsMakeup'] as const
+type SlotLists = Pick<WeekRow, (typeof SLOT_LISTS)[number]>
+
+/** Every slot label of a week, in any list. */
+export const weekSlotLabels = (w: SlotLists) => new Set(SLOT_LISTS.flatMap((list) => w[list]))
+
+/** Limits keyed by the new labels of renamed slots (swaps such as A→B, B→A included). */
+function moveSlotCapacities(limits: Record<string, number>, renames: SlotRename[]) {
+  const moved = { ...limits }
+  for (const { from } of renames) delete moved[from]
+  for (const { from, to } of renames) {
+    if (limits[from]) moved[to] = limits[from]
+  }
+  return moved
+}
 
 const renameInvalid = (message: string, params?: Record<string, string>) =>
   badRequest('SLOT_RENAME_INVALID', message, params)
@@ -271,8 +298,8 @@ async function translateUniqueViolation(db: Db, error: unknown, label: string): 
 }
 
 /**
- * Creates a week. Slots, rules and capacity not given are copied from the most recent week,
- * so admins only change what differs.
+ * Creates a week. Slots, rules and places (default and per slot) not given are copied from
+ * the most recent week, so admins only change what differs.
  */
 export async function createWeek(
   db: Db,
@@ -295,6 +322,13 @@ export async function createWeek(
         .orderBy(...newestFirst)
         .limit(1)
       const base = template ?? DEFAULT_WEEK
+      const slots = {
+        slots1: input.slots1 ?? base.slots1,
+        slots2: input.slots2 ?? base.slots2,
+        // Clients from before session 3 had its own list send only slots2 (used for both).
+        slots3: input.slots3 ?? input.slots2 ?? base.slots3,
+        slotsMakeup: input.slotsMakeup ?? base.slotsMakeup,
+      }
       const now = new Date()
       const [row] = await tx
         .insert(weeks)
@@ -303,12 +337,12 @@ export async function createWeek(
           label: input.weekLabel,
           startDate: input.startDate ?? null,
           rules: input.rules ?? base.rules,
-          slots1: input.slots1 ?? base.slots1,
-          slots2: input.slots2 ?? base.slots2,
-          // Clients from before session 3 had its own list send only slots2 (used for both).
-          slots3: input.slots3 ?? input.slots2 ?? base.slots3,
-          slotsMakeup: input.slotsMakeup ?? base.slotsMakeup,
+          ...slots,
           capacity: input.capacity === undefined ? base.capacity : input.capacity,
+          slotCapacities: keepSlotCapacities(
+            input.slotCapacities ?? base.slotCapacities,
+            weekSlotLabels(slots),
+          ),
           open,
           opensAt,
           closesAt,
@@ -355,6 +389,12 @@ export async function updateWeek(
       const { weekLabel, slotRenames, ...rest } = changes
       // Clients from before session 3 had its own list send only slots2 (used for both).
       if (rest.slots2 && !rest.slots3) rest.slots3 = rest.slots2
+      const slotsChanged = SLOT_LISTS.some((list) => rest[list] !== undefined)
+      if (rest.slotCapacities !== undefined || slotsChanged || slotRenames?.length) {
+        // Without new limits, a slot whose time changed keeps its own limit.
+        const limits = rest.slotCapacities ?? moveSlotCapacities(week.slotCapacities, slotRenames ?? [])
+        rest.slotCapacities = keepSlotCapacities(limits, weekSlotLabels({ ...week, ...rest }))
+      }
       const [row] = await tx
         .update(weeks)
         .set({ ...rest, ...(weekLabel !== undefined && { label: weekLabel }), updatedAt: new Date() })
@@ -362,13 +402,7 @@ export async function updateWeek(
         .returning()
       // After the update: a renamed week's bookings already carry the new label (FK cascade).
       const renamed = slotRenames?.length
-        ? await renameSlots(
-            tx,
-            row!.label,
-            slotRenames,
-            new Set([...week.slots1, ...week.slots2, ...week.slots3, ...week.slotsMakeup]),
-            new Set([...row!.slots1, ...row!.slots2, ...row!.slots3, ...row!.slotsMakeup]),
-          )
+        ? await renameSlots(tx, row!.label, slotRenames, weekSlotLabels(week), weekSlotLabels(row!))
         : 0
       await audit(tx, {
         actor: 'admin',

@@ -9,7 +9,8 @@ const props = defineProps<{
   days: DayGroup[]
   /** Slot chosen for the session being edited. */
   selected: string
-  capacity: number | null
+  /** Max students in a slot (null = no limit). */
+  capacityOf: (slot: string) => number | null
   counts: Record<string, number>
   /** Slot value → name of another session that already uses it ("Buổi 2", "Buổi bù"). */
   takenBy: Record<string, string>
@@ -72,7 +73,7 @@ const isPast = (slot: Slot) => isPastDay(slot.dayIndex) && !props.kept?.includes
           :option="slot"
           :selected="selected === slot.value"
           :count="counts[slot.value] ?? 0"
-          :capacity="capacity"
+          :capacity="capacityOf(slot.value)"
           :taken-by="takenBy[slot.value] ?? ''"
           :same-day-as="dayTakenBy?.[slot.dayIndex] ?? ''"
           :past="isPast(slot)"

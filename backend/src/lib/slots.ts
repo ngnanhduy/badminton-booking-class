@@ -48,6 +48,32 @@ export function slotTime(label: string): { start: number; end: number } | null {
   return { start, end }
 }
 
+/** A week's places per slot: a default, and the slots that have their own limit. */
+export interface SlotLimits {
+  /** Default places per slot, or null for no limit. */
+  capacity: number | null
+  slotCapacities: Record<string, number>
+}
+
+/** Places in a slot: its own limit, else the week's default (null = no limit). */
+export function slotCapacity(week: SlotLimits, slot: string): number | null {
+  const own = week.slotCapacities[slot]
+  return own && own > 0 ? own : week.capacity
+}
+
+/** The limits of `labels` only (limits of slots the week no longer has are dropped). */
+export function keepSlotCapacities(
+  limits: Record<string, number>,
+  labels: Iterable<string>,
+): Record<string, number> {
+  const kept: Record<string, number> = {}
+  for (const label of labels) {
+    const n = limits[label]
+    if (n && n > 0) kept[label] = n
+  }
+  return kept
+}
+
 /** Human-readable day of a key returned by slotDay(): "Thứ 2" … "Chủ nhật". */
 export const dayLabel = (day: string) => (day === 'cn' ? 'Chủ nhật' : `Thứ ${day}`)
 

@@ -3,12 +3,14 @@ import { computed, reactive, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { CalendarPlus, Plus, Trash2, Undo2 } from '@lucide/vue'
 
+import PlacesInput from '@/components/admin/PlacesInput.vue'
 import SessionToggles from '@/components/admin/SessionToggles.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
 import TimeInput from '@/components/ui/TimeInput.vue'
 import { dayName } from '@/i18n/format'
 import {
   addSlotToDays,
+  effectivePlaces,
   labelOf,
   newDraft,
   templateIssue,
@@ -19,13 +21,16 @@ import {
 
 /**
  * A week's time slots, day by day: add, change or remove slots, and choose for each one
- * which sessions of a booking (1, 2, 3) it is offered for, and whether it takes make-up classes.
+ * which sessions of a booking (1, 2, 3) it is offered for, whether it takes make-up classes,
+ * and how many places it has (empty = the week's default).
  */
 const drafts = defineModel<SlotDraft[]>({ required: true })
 const props = defineProps<{
   /** Bookings per saved slot label (to warn before moving or removing a booked slot). */
   counts: Record<string, number>
   issues: Record<string, SlotIssue>
+  /** The week's default places per slot (null = no limit). */
+  defaultCapacity: number | null
 }>()
 
 const { t } = useI18n()
@@ -41,15 +46,19 @@ const template = reactive({
   start: '18:00',
   end: '20:00',
   sessions: [true, true, true, true] as SessionFlags,
+  capacity: '',
 })
-const templateError = computed(() => {
-  const issue = templateIssue(template)
-  return issue ? t(`slotEditor.issues.${issue}`) : ''
-})
+const templateIssueCode = computed(() => templateIssue(template))
+const templateError = computed(() =>
+  templateIssueCode.value ? t(`slotEditor.issues.${templateIssueCode.value}`) : '',
+)
+const templateTimeInvalid = computed(
+  () => templateIssueCode.value === 'timeRequired' || templateIssueCode.value === 'endBeforeStart',
+)
 /** Result of the last "Add", until the template changes. */
 const addedMessage = ref('')
 watch(
-  () => [template.start, template.end, ...template.sessions],
+  () => [template.start, template.end, template.capacity, ...template.sessions],
   () => (addedMessage.value = ''),
 )
 
@@ -69,9 +78,10 @@ function addToDays() {
   if (templateError.value || !template.days.length) return
   const { added, existing } = addSlotToDays(drafts.value, template)
   template.days = []
+  const existingKey = template.capacity.trim() ? 'existingPlaces' : 'existing'
   addedMessage.value = [
     added && t('slotEditor.quick.added', { n: added }, added),
-    existing && t('slotEditor.quick.existing', { n: existing }, existing),
+    existing && t(`slotEditor.quick.${existingKey}`, { n: existing }, existing),
   ]
     .filter(Boolean)
     .join(' ')
@@ -80,6 +90,33 @@ const others = computed(() => slotsOf(null))
 
 const bookedCount = (d: SlotDraft) => (d.original ? (props.counts[d.original] ?? 0) : 0)
 const isMoved = (d: SlotDraft) => !!d.original && !d.removed && labelOf(d) !== d.original
+const placesOf = (d: SlotDraft) => effectivePlaces(d, props.defaultCapacity)
+/** Times are marked red for every issue but a wrong number of places. */
+const timeInvalid = (d: SlotDraft) =>
+  !!props.issues[d.key] && props.issues[d.key] !== 'placesInvalid'
+/** More students already booked than the slot now has places for (they keep them). */
+const isOverbooked = (d: SlotDraft) => {
+  const places = placesOf(d)
+  return !d.removed && places !== null && bookedCount(d) > places
+}
+
+/** "3 booked", or "3/8 booked" when the slot has a limit; amber when full, rose when over. */
+function booked(d: SlotDraft) {
+  const n = bookedCount(d)
+  const max = placesOf(d)
+  if (max === null) {
+    return { text: t('slotEditor.booked', { n }, n), tone: BADGE.normal }
+  }
+  return {
+    text: t('slotEditor.bookedOf', { n, max }, n),
+    tone: n > max ? BADGE.over : n === max ? BADGE.full : BADGE.normal,
+  }
+}
+const BADGE = {
+  normal: 'bg-sky-50 text-sky-800 dark:bg-sky-400/10 dark:text-sky-200',
+  full: 'bg-amber-50 text-amber-800 dark:bg-amber-400/10 dark:text-amber-200',
+  over: 'bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-200',
+}
 
 function add(day: number) {
   const active = slotsOf(day).filter((d) => !d.removed)
@@ -125,7 +162,7 @@ const timeClass = 'w-[4.25rem] shrink-0'
               v-model="template.start"
               size="sm"
               :label="t('slotEditor.start')"
-              :invalid="!!templateError"
+              :invalid="templateTimeInvalid"
               :class="timeClass"
             />
             <span class="text-zinc-400" aria-hidden="true">–</span>
@@ -133,7 +170,7 @@ const timeClass = 'w-[4.25rem] shrink-0'
               v-model="template.end"
               size="sm"
               :label="t('slotEditor.end')"
-              :invalid="!!templateError"
+              :invalid="templateTimeInvalid"
               :class="timeClass"
             />
           </div>
@@ -169,6 +206,15 @@ const timeClass = 'w-[4.25rem] shrink-0'
         <div>
           <p :class="groupLabelClass">{{ t('slotEditor.quick.sessions') }}</p>
           <SessionToggles v-model="template.sessions" class="h-9" />
+        </div>
+
+        <div>
+          <p :class="groupLabelClass" aria-hidden="true">{{ t('slotEditor.places') }}</p>
+          <PlacesInput
+            v-model="template.capacity"
+            :default-capacity="defaultCapacity"
+            :invalid="templateIssueCode === 'placesInvalid'"
+          />
         </div>
 
         <BaseButton
@@ -221,6 +267,7 @@ const timeClass = 'w-[4.25rem] shrink-0'
           class="rounded-lg bg-white p-2 ring-1 ring-zinc-950/[0.06] dark:bg-zinc-900 dark:ring-white/10"
           :class="d.removed && 'opacity-60'"
         >
+          <!-- Phones: the remove button sits next to the times, the rest wraps below. -->
           <div class="flex flex-wrap items-center gap-x-1.5 gap-y-2">
             <div class="flex items-center gap-1" :class="d.removed && 'line-through'">
               <TimeInput
@@ -228,7 +275,7 @@ const timeClass = 'w-[4.25rem] shrink-0'
                 size="sm"
                 :disabled="d.removed"
                 :label="t('slotEditor.start')"
-                :invalid="!!issues[d.key]"
+                :invalid="timeInvalid(d)"
                 :class="timeClass"
               />
               <span class="text-zinc-400" aria-hidden="true">–</span>
@@ -237,20 +284,32 @@ const timeClass = 'w-[4.25rem] shrink-0'
                 size="sm"
                 :disabled="d.removed"
                 :label="t('slotEditor.end')"
-                :invalid="!!issues[d.key]"
+                :invalid="timeInvalid(d)"
                 :class="timeClass"
               />
             </div>
-            <SessionToggles v-model="d.sessions" :disabled="d.removed" class="ml-1" />
+            <SessionToggles
+              v-model="d.sessions"
+              :disabled="d.removed"
+              class="max-sm:order-2 sm:ml-1"
+            />
+            <PlacesInput
+              v-model="d.capacity"
+              class="ml-1 max-sm:order-2"
+              :default-capacity="defaultCapacity"
+              :disabled="d.removed"
+              :invalid="issues[d.key] === 'placesInvalid'"
+            />
             <span
               v-if="bookedCount(d)"
-              class="rounded-full bg-sky-50 px-2 py-0.5 text-xs font-medium text-sky-800 tabular-nums dark:bg-sky-400/10 dark:text-sky-200"
+              class="rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap tabular-nums max-sm:order-2"
+              :class="booked(d).tone"
             >
-              {{ t('slotEditor.booked', { n: bookedCount(d) }, bookedCount(d)) }}
+              {{ booked(d).text }}
             </span>
             <BaseButton
               v-if="d.removed"
-              class="ml-auto"
+              class="ml-auto max-sm:order-1"
               variant="ghost"
               size="sm"
               :icon="Undo2"
@@ -260,7 +319,7 @@ const timeClass = 'w-[4.25rem] shrink-0'
             </BaseButton>
             <BaseButton
               v-else
-              class="ml-auto px-2!"
+              class="ml-auto px-2! max-sm:order-1"
               variant="danger-ghost"
               size="sm"
               :icon="Trash2"
@@ -288,6 +347,14 @@ const timeClass = 'w-[4.25rem] shrink-0'
           >
             {{ t('slotEditor.moved', { n: bookedCount(d) }, bookedCount(d)) }}
           </p>
+          <p
+            v-if="!issues[d.key] && isOverbooked(d)"
+            class="mt-1.5 text-xs text-amber-700 dark:text-amber-300"
+          >
+            {{
+              t('slotEditor.overbooked', { n: bookedCount(d), max: placesOf(d) }, bookedCount(d))
+            }}
+          </p>
         </li>
       </ul>
     </section>
@@ -314,6 +381,12 @@ const timeClass = 'w-[4.25rem] shrink-0'
             :class="d.removed && 'line-through'"
           />
           <SessionToggles v-model="d.sessions" :disabled="d.removed" />
+          <PlacesInput
+            v-model="d.capacity"
+            :default-capacity="defaultCapacity"
+            :disabled="d.removed"
+            :invalid="issues[d.key] === 'placesInvalid'"
+          />
           <BaseButton
             v-if="d.removed"
             variant="ghost"

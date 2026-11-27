@@ -17,7 +17,10 @@ export interface ScheduleDto {
   slots3: string[]
   /** Slot labels offered for a make-up class (empty = none this week). */
   slotsMakeup: string[]
+  /** Default places per slot (null = no limit). */
   capacity: number | null
+  /** Places of the slots that have their own limit, by label (others use `capacity`). */
+  slotCapacities: Record<string, number>
   /** The admin's on/off switch. */
   open: boolean
   /** Registration window (ISO), or null when unbounded. */
@@ -81,6 +84,7 @@ export async function getSchedule(db: Reader, config: AppConfig): Promise<Schedu
     slots3: w.slots3,
     slotsMakeup: w.slotsMakeup,
     capacity: w.capacity,
+    slotCapacities: w.slotCapacities,
     open: w.open,
     opensAt: w.opensAt?.toISOString() ?? null,
     closesAt: w.closesAt?.toISOString() ?? null,

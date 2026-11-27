@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest'
 
-import { formatHour, groupByDay, mergeSlots, parseSlot, periodOf } from '../slots'
+import {
+  capacityRange,
+  formatHour,
+  groupByDay,
+  mergeSlots,
+  parseSlot,
+  periodOf,
+  slotCapacity,
+} from '../slots'
 
 describe('parseSlot', () => {
   it('parses a weekday slot', () => {
@@ -68,5 +76,36 @@ describe('helpers', () => {
     expect(periodOf(10)).toBe('morning')
     expect(periodOf(14)).toBe('afternoon')
     expect(periodOf(20)).toBe('evening')
+  })
+})
+
+describe('places per slot', () => {
+  const MON = 'Thứ 2 18h - 20h'
+  const WED = 'Thứ 4 18h - 20h'
+  const SUN = 'Chủ nhật 10h - 12h'
+
+  it("uses a slot's own limit, else the week's default", () => {
+    const config = { capacity: 8, slotCapacities: { [SUN]: 12 } }
+    expect(slotCapacity(config, SUN)).toBe(12)
+    expect(slotCapacity(config, MON)).toBe(8)
+    // Older servers send no per-slot limits.
+    expect(slotCapacity({ capacity: 8 }, SUN)).toBe(8)
+    expect(slotCapacity({ capacity: null, slotCapacities: { [SUN]: 12 } }, MON)).toBeNull()
+    expect(slotCapacity(null, MON)).toBeNull()
+  })
+
+  it('gives the range of places over the slots', () => {
+    expect(capacityRange({ capacity: 8 }, [MON, WED])).toEqual({ min: 8, max: 8, unlimited: 0 })
+    expect(capacityRange({ capacity: 8, slotCapacities: { [SUN]: 12 } }, [MON, SUN])).toEqual({
+      min: 8,
+      max: 12,
+      unlimited: 0,
+    })
+    expect(capacityRange({ capacity: null, slotCapacities: { [SUN]: 12 } }, [MON, SUN])).toEqual({
+      min: 12,
+      max: 12,
+      unlimited: 1,
+    })
+    expect(capacityRange({ capacity: null }, [MON])).toBeNull()
   })
 })

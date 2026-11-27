@@ -42,7 +42,13 @@ export const weeks = pgTable(
      * their booking. Empty = no make-up classes this week.
      */
     slotsMakeup: jsonb('slots_makeup').$type<string[]>().notNull().default([]),
+    /** Default places per slot (null = no limit), for slots without their own limit. */
     capacity: integer('capacity'),
+    /**
+     * Places of the slots that have their own limit, by slot label (positive integers). Slots
+     * left out use `capacity`. Only labels of this week's slot lists are kept.
+     */
+    slotCapacities: jsonb('slot_capacities').$type<Record<string, number>>().notNull().default({}),
     /** The admin's registration switch. */
     open: boolean('open').notNull().default(false),
     /** Registration starts at this time (null = as soon as `open`). */

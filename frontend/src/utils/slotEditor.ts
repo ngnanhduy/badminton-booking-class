@@ -17,6 +17,28 @@ export interface SlotLists {
   slots3: readonly string[]
   /** Left out by older data: no make-up classes. */
   slotsMakeup?: readonly string[]
+  /** Places of the slots that have their own limit, by label (others use the default). */
+  slotCapacities?: Readonly<Record<string, number>>
+}
+
+/** Highest number of places a slot can have (the server checks the same). */
+export const MAX_PLACES = 999
+
+/**
+ * Places typed in a field: a whole number from 1 to MAX_PLACES, null when empty (the slot
+ * uses the week's default), NaN when it isn't valid.
+ */
+export function placesOf(text: string): number | null {
+  const value = text.trim()
+  if (!value) return null
+  const n = Number(value)
+  return Number.isInteger(n) && n > 0 && n <= MAX_PLACES ? n : Number.NaN
+}
+
+/** Places a draft has: its own number, else the default (null = no limit). */
+export function effectivePlaces(d: Pick<SlotDraft, 'capacity'>, fallback: number | null) {
+  const own = placesOf(d.capacity)
+  return own === null || Number.isNaN(own) ? fallback : own
 }
 
 const listsOf = (w: SlotLists) => [w.slots1, w.slots2, w.slots3, w.slotsMakeup ?? []] as const
@@ -43,6 +65,8 @@ export interface SlotDraft {
   text: string
   /** Offered for session 1, 2, 3 and for a make-up class. */
   sessions: SessionFlags
+  /** Places in this slot as typed; empty = the week's default. */
+  capacity: string
   /** Label as saved in this week, or null for a slot added (or copied) in the editor. */
   original: string | null
   /** Saved slot marked for removal (kept until saved, so it can be undone). */
@@ -83,10 +107,12 @@ export function draftsFromSlots(
       ? { day: slot.dayIndex, start: toTime(slot.start!), end: toTime(slot.end!), text: label }
       : { day: null, start: '', end: '', text: label }
     const original = saved.has(label) ? label : null
+    const places = week.slotCapacities?.[label]
     return {
       key: nextKey(),
       ...values,
       sessions: lists.map((list) => list.includes(label)) as SessionFlags,
+      capacity: places ? String(places) : '',
       original,
       removed: false,
       initial: original ? { ...values } : null,
@@ -94,7 +120,10 @@ export function draftsFromSlots(
   })
 }
 
-/** A new slot on `day`, starting when the day's last slot ends (or at 18:00), 2 hours long. */
+/**
+ * A new slot on `day`, starting when the day's last slot ends (or at 18:00), 2 hours long,
+ * with the week's default places.
+ */
 export function newDraft(day: number, after?: SlotDraft): SlotDraft {
   let start = after ? toHour(after.end) : 18
   if (Number.isNaN(start) || start > 22) start = 18
@@ -105,6 +134,7 @@ export function newDraft(day: number, after?: SlotDraft): SlotDraft {
     end: toTime(start + 2),
     text: '',
     sessions: after ? [...after.sessions] : [true, true, true, true],
+    capacity: '',
     original: null,
     removed: false,
     initial: null,
@@ -119,6 +149,8 @@ export interface SlotTemplate {
   start: string
   end: string
   sessions: SessionFlags
+  /** Places as typed; empty = the week's default. */
+  capacity: string
 }
 
 /** What stops a template from being added (no days chosen yet is not an issue). */
@@ -128,13 +160,15 @@ export function templateIssue(t: SlotTemplate): SlotIssue | null {
   if (Number.isNaN(start) || Number.isNaN(end)) return 'timeRequired'
   if (end <= start) return 'endBeforeStart'
   if (noneOn(t.sessions)) return 'noSession'
+  if (Number.isNaN(placesOf(t.capacity))) return 'placesInvalid'
   return null
 }
 
 /**
  * Adds the template's time on each of its days. A day that already has a slot at that time
- * keeps it and only gets the chosen sessions turned on; a slot marked for removal is
- * restored instead of added twice. Returns how many slots were added and how many existed.
+ * keeps it and only gets the chosen sessions turned on (and the places, when the template has
+ * a number); a slot marked for removal is restored instead of added twice. Returns how many
+ * slots were added and how many existed.
  */
 export function addSlotToDays(
   drafts: SlotDraft[],
@@ -143,6 +177,7 @@ export function addSlotToDays(
   if (templateIssue(t)) return { added: 0, existing: 0 }
   const start = toHour(t.start)
   const end = toHour(t.end)
+  const capacity = t.capacity.trim()
   let added = 0
   let existing = 0
   for (const day of [...new Set(t.days)].sort((a, b) => a - b)) {
@@ -152,6 +187,7 @@ export function addSlotToDays(
     const active = same.find((d) => !d.removed)
     if (active) {
       active.sessions = active.sessions.map((on, i) => on || t.sessions[i]!) as SessionFlags
+      if (capacity) active.capacity = capacity
       existing++
       continue
     }
@@ -159,6 +195,7 @@ export function addSlotToDays(
     if (removed) {
       removed.removed = false
       removed.sessions = [...t.sessions]
+      removed.capacity = capacity
     } else {
       drafts.push({
         key: nextKey(),
@@ -167,6 +204,7 @@ export function addSlotToDays(
         end: toTime(end),
         text: '',
         sessions: [...t.sessions],
+        capacity,
         original: null,
         removed: false,
         initial: null,
@@ -198,7 +236,7 @@ export function labelOf(d: SlotDraft): string {
 }
 
 export type SlotIssue =
-  'timeRequired' | 'endBeforeStart' | 'noSession' | 'duplicate' | 'textRequired'
+  'timeRequired' | 'endBeforeStart' | 'noSession' | 'duplicate' | 'textRequired' | 'placesInvalid'
 
 /** Problems per draft key, plus whether each session still has at least one slot. */
 export function validateDrafts(drafts: readonly SlotDraft[]) {
@@ -221,6 +259,7 @@ export function validateDrafts(drafts: readonly SlotDraft[]) {
       issues[d.key] = 'endBeforeStart'
     }
     if (!issues[d.key] && noneOn(d.sessions)) issues[d.key] = 'noSession'
+    if (!issues[d.key] && Number.isNaN(placesOf(d.capacity))) issues[d.key] = 'placesInvalid'
     if (issues[d.key]) continue
     const id = identity(d)
     const renamedOntoRemoved = !!d.original && labelOf(d) !== d.original && removed.has(id)
@@ -237,12 +276,16 @@ export function validateDrafts(drafts: readonly SlotDraft[]) {
   }
 }
 
-/** The week's slot lists (Mon → Sun, by start time; free-text slots last) and the renames. */
+/**
+ * The week's slot lists (Mon → Sun, by start time; free-text slots last), the places of the
+ * slots that have their own number, and the renames.
+ */
 export function slotsFromDrafts(drafts: readonly SlotDraft[]): {
   slots1: string[]
   slots2: string[]
   slots3: string[]
   slotsMakeup: string[]
+  slotCapacities: Record<string, number>
   renames: SlotRename[]
 } {
   const active = drafts
@@ -260,6 +303,12 @@ export function slotsFromDrafts(drafts: readonly SlotDraft[]): {
     slots2: active.filter((a) => a.d.sessions[1]).map((a) => a.label),
     slots3: active.filter((a) => a.d.sessions[2]).map((a) => a.label),
     slotsMakeup: active.filter((a) => a.d.sessions[MAKEUP]).map((a) => a.label),
+    slotCapacities: Object.fromEntries(
+      active.flatMap((a) => {
+        const places = placesOf(a.d.capacity)
+        return places === null || Number.isNaN(places) ? [] : [[a.label, places]]
+      }),
+    ),
     renames: active
       .filter((a) => a.d.original && a.label !== a.d.original)
       .map((a) => ({ from: a.d.original!, to: a.label })),
