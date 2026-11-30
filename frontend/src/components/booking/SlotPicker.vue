@@ -24,6 +24,8 @@ const props = defineProps<{
   labelledBy?: string
   /** id of the panel (the session tabs point at "session-panel"). */
   panelId?: string
+  /** Slots for the make-up class: shown in its amber instead of green. */
+  makeup?: boolean
 }>()
 
 const emit = defineEmits<{ select: [value: string] }>()
@@ -77,6 +79,7 @@ const isPast = (slot: Slot) => isPastDay(slot.dayIndex) && !props.kept?.includes
           :taken-by="takenBy[slot.value] ?? ''"
           :same-day-as="dayTakenBy?.[slot.dayIndex] ?? ''"
           :past="isPast(slot)"
+          :makeup="makeup"
           @select="emit('select', $event)"
         />
       </div>

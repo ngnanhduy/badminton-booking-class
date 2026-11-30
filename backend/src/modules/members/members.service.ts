@@ -29,10 +29,10 @@ export interface MemberView {
   sessions: number
   /**
    * Their booking in the chosen week, or null if they didn't book it: every class they come
-   * to, a make-up class included (not marked as one). Which session they missed is not shown
-   * publicly (the privacy notice promises totals only).
+   * to, a make-up class included, and `makeupSlot` saying which of them it is (left out when
+   * none). The make-up note, and so which session they missed, is never shown publicly.
    */
-  week: { count: number; slots: string[] } | null
+  week: { count: number; slots: string[]; makeupSlot?: string } | null
   lastWeekLabel: string
   firstBookedAt: string
   lastBookedAt: string
@@ -67,6 +67,16 @@ const slotsOf = (row: BookingRow) => {
   const slots = [row.slot1, row.slot2, row.slot3].slice(0, row.sessionCount).map((s) => s ?? '')
   if (row.makeupSlot) slots.push(row.makeupSlot)
   return slots
+}
+
+/** A member's chosen week: all its classes, and which one is the make-up class. */
+const weekOf = (row: BookingRow): NonNullable<MemberView['week']> => {
+  const slots = slotsOf(row)
+  return {
+    count: slots.length,
+    slots,
+    ...(row.makeupSlot ? { makeupSlot: row.makeupSlot } : {}),
+  }
 }
 
 /** Weeks newest first, with how many students booked each. */
@@ -159,7 +169,7 @@ export async function listMembers(
       ...(withContact && { contact: decryptContact(keyring, latest) }),
       weeks: group.length,
       sessions: group.reduce((sum, r) => sum + r.sessionCount + (r.makeupSlot ? 1 : 0), 0),
-      week: chosen ? { count: slotsOf(chosen).length, slots: slotsOf(chosen) } : null,
+      week: chosen ? weekOf(chosen) : null,
       lastWeekLabel: latest.weekLabel,
       firstBookedAt: group[group.length - 1]!.createdAt.toISOString(),
       lastBookedAt: latest.updatedAt.toISOString(),

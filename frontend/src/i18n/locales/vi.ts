@@ -472,6 +472,7 @@ const vi = {
     today: 'Hôm nay',
     colAttendance: 'Chuyên cần',
     bookedSlots: 'Đã đăng ký: {slots}',
+    legendSession: 'Buổi học thường',
     daySlots: '{n} ca',
     attendanceTitle: 'Có mặt {attended}/{total} buổi đã điểm danh',
     sessions: '{n} buổi',

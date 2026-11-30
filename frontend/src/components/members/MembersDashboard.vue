@@ -7,7 +7,6 @@ import {
   CalendarRange,
   ChevronDown,
   ChevronLeft,
-  Check,
   ChevronRight,
   Eye,
   EyeOff,
@@ -220,6 +219,8 @@ interface BookedRow {
   byDay: Map<number, Slot[]>
   /** All their slots, Mon → Sun. */
   slots: Slot[]
+  /** Which of them is their make-up class ('' = none): shown in amber, not green. */
+  makeupSlot: string
 }
 interface WeekDay {
   dayIndex: number
@@ -246,7 +247,7 @@ const booked = computed<BookedRow[]>(() =>
       if (list) list.push(slot)
       else byDay.set(slot.dayIndex, [slot])
     }
-    return [{ member, byDay, slots }]
+    return [{ member, byDay, slots, makeupSlot: member.week.makeupSlot?.trim() ?? '' }]
   }),
 )
 
@@ -400,14 +401,24 @@ const dimmed = (day: WeekDay) =>
   typeof dayFilter.value === 'number' && day.dayIndex !== dayFilter.value
 
 const slotsOn = (row: BookedRow, day: WeekDay) => row.byDay.get(day.dayIndex) ?? []
-/** "T2 · 18h – 20h, T4 · 18h – 20h" */
-const slotList = (slots: Slot[]) => slots.map(slotShort).join(', ')
+const isMakeup = (row: BookedRow, slot: Slot) => !!row.makeupSlot && slot.value === row.makeupSlot
+/** "T2 · 18h – 20h, T4 · 18h – 20h (Buổi bù)" */
+const slotList = (row: BookedRow, slots: Slot[]) =>
+  slots
+    .map((s) => (isMakeup(row, s) ? `${slotShort(s)} (${t('common.makeup')})` : slotShort(s)))
+    .join(', ')
+
+/** Some student shown has a make-up class: the legend explains the amber. */
+const hasMakeup = computed(() => visibleBooked.value.some((row) => row.makeupSlot))
 
 function cellClass(row: BookedRow, day: WeekDay) {
+  const slots = slotsOn(row, day)
   return [
-    row.byDay.has(day.dayIndex)
-      ? 'bg-brand-500/15 text-brand-800 ring-1 ring-brand-600/20 dark:bg-brand-400/15 dark:text-brand-200 dark:ring-brand-400/25'
-      : 'text-zinc-400 ring-1 ring-zinc-950/[0.06] lg:ring-0 dark:text-zinc-500 dark:ring-white/[0.06]',
+    !slots.length
+      ? 'text-zinc-400 ring-1 ring-zinc-950/[0.06] lg:ring-0 dark:text-zinc-500 dark:ring-white/[0.06]'
+      : slots.some((s) => isMakeup(row, s))
+        ? 'bg-amber-500/15 text-amber-800 ring-1 ring-amber-600/25 dark:bg-amber-400/15 dark:text-amber-200 dark:ring-amber-400/25'
+        : 'bg-brand-500/15 text-brand-800 ring-1 ring-brand-600/20 dark:bg-brand-400/15 dark:text-brand-200 dark:ring-brand-400/25',
     dimmed(day) && 'opacity-40',
   ]
 }
@@ -655,31 +666,25 @@ function cellClass(row: BookedRow, day: WeekDay) {
           class="divide-y divide-zinc-950/5 border-t border-zinc-950/5 dark:divide-white/[0.07] dark:border-white/[0.07]"
         >
           <MemberRow v-for="row in visibleBooked" :key="memberKey(row.member)" :member="row.member">
-            <p class="sr-only">{{ t('members.bookedSlots', { slots: slotList(row.slots) }) }}</p>
+            <p class="sr-only">
+              {{ t('members.bookedSlots', { slots: slotList(row, row.slots) }) }}
+            </p>
             <div class="flex gap-1 sm:gap-1.5" aria-hidden="true">
               <span
                 v-for="day in days"
                 :key="day.dayIndex"
                 class="flex min-h-9 flex-col items-center justify-center rounded-lg px-0.5 py-1 text-center text-[0.6875rem] leading-tight transition-opacity lg:h-7 lg:min-h-0 lg:rounded-md lg:py-0"
                 :class="[dayCell, cellClass(row, day)]"
-                :title="slotList(slotsOn(row, day)) || undefined"
+                :title="slotList(row, slotsOn(row, day)) || undefined"
               >
-                <!-- Phones: the day's name, and the start time when booked. -->
+                <!-- Phones: the day's name; every size: the start time when booked. -->
                 <span class="font-semibold lg:hidden">{{ dayName(day.first, 'short') }}</span>
-                <template v-if="slotsOn(row, day).length">
-                  <!-- From lg the header gives the time, unless the day has several slots. -->
-                  <span
-                    class="max-w-full truncate tabular-nums"
-                    :class="day.slots.length > 1 ? 'lg:font-semibold' : 'lg:hidden'"
-                  >
-                    {{ slotsOn(row, day).map(startTime).join(', ') }}
-                  </span>
-                  <Check
-                    v-if="day.slots.length === 1"
-                    class="hidden size-3.5 lg:block"
-                    :stroke-width="3"
-                  />
-                </template>
+                <span
+                  v-if="slotsOn(row, day).length"
+                  class="max-w-full truncate tabular-nums lg:font-semibold"
+                >
+                  {{ slotsOn(row, day).map(startTime).join(', ') }}
+                </span>
                 <span
                   v-else
                   class="hidden size-1 rounded-full bg-zinc-300 lg:block dark:bg-zinc-600"
@@ -687,6 +692,21 @@ function cellClass(row: BookedRow, day: WeekDay) {
               </span>
             </div>
           </MemberRow>
+        </ul>
+
+        <ul
+          v-if="hasMakeup"
+          class="flex flex-wrap gap-x-4 gap-y-1 border-t border-zinc-950/5 px-4 py-2.5 text-xs text-zinc-500 sm:px-5 dark:border-white/[0.07] dark:text-zinc-400"
+          :aria-label="t('common.legend')"
+        >
+          <li class="flex items-center gap-1.5">
+            <span class="size-2.5 rounded-sm bg-brand-400" aria-hidden="true" />
+            {{ t('members.legendSession') }}
+          </li>
+          <li class="flex items-center gap-1.5">
+            <span class="size-2.5 rounded-sm bg-amber-400" aria-hidden="true" />
+            {{ t('common.makeup') }}
+          </li>
         </ul>
 
         <section

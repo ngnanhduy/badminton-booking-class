@@ -108,6 +108,32 @@ describe('MembersDashboard week roster', () => {
     expect(chip.attributes('aria-pressed')).toBe('true')
     expect(rows()).toHaveLength(1)
     expect(rows()[0]).toContain('Minh Anh')
+    // Nobody has a make-up class: no legend.
+    expect(wrapper.find('ul[aria-label="Chú thích"]').exists()).toBe(false)
+  })
+
+  it('shows a make-up class in amber, apart from regular classes, with a legend', async () => {
+    const slots = ['Thứ 2 18h - 20h', 'Thứ 4 18h - 20h']
+    server.publicList.mockImplementation(async () => ({
+      ...list(false),
+      members: [
+        {
+          ...member('Minh Anh', slots),
+          week: { count: 2, slots, makeupSlot: 'Thứ 4 18h - 20h' },
+        },
+      ],
+    }))
+    const wrapper = await mountDashboard()
+
+    const regular = wrapper.get('[title="T2 · 18h – 20h"]').classes()
+    expect(regular).toContain('bg-brand-500/15')
+    expect(regular).not.toContain('bg-amber-500/15')
+    const makeup = wrapper.get('[title="T4 · 18h – 20h (Buổi bù)"]').classes()
+    expect(makeup).toContain('bg-amber-500/15')
+    expect(makeup).not.toContain('bg-brand-500/15')
+
+    expect(wrapper.text()).toContain('Đã đăng ký: T2 · 18h – 20h, T4 · 18h – 20h (Buổi bù)')
+    expect(wrapper.get('ul[aria-label="Chú thích"]').text()).toMatch(/Buổi học thường.*Buổi bù/)
   })
 })
 

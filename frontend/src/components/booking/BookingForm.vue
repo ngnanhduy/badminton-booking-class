@@ -371,6 +371,7 @@ async function onSubmit() {
         <div role="group" aria-labelledby="makeup-pick" :data-invalid="!!makeupError">
           <SlotPicker
             panel-id="makeup-panel"
+            makeup
             :days="makeupDays"
             :selected="booking.form.makeupSlot"
             :capacity-of="schedule.capacityOf"

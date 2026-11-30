@@ -21,8 +21,10 @@ const props = withDefaults(
     sameDayAs?: string
     /** The slot's day is already over this week, so it can't be picked. */
     past?: boolean
+    /** An option for the make-up class: amber, the app's make-up colour, instead of green. */
+    makeup?: boolean
   }>(),
-  { takenBy: '', sameDayAs: '', past: false },
+  { takenBy: '', sameDayAs: '', past: false, makeup: false },
 )
 
 const emit = defineEmits<{ select: [value: string] }>()
@@ -58,21 +60,32 @@ const metaClass = computed(() => {
   if (filling.value) return 'font-medium text-amber-600 dark:text-amber-400'
   return 'text-zinc-500 dark:text-zinc-400'
 })
+
+const buttonClass = computed(() => {
+  if (props.selected) {
+    return props.makeup
+      ? 'bg-amber-500 text-amber-950 shadow-md shadow-amber-500/25 ring-amber-500 dark:bg-amber-400 dark:text-amber-950 dark:ring-amber-400'
+      : 'bg-brand-600 text-white shadow-md shadow-brand-600/25 ring-brand-600 dark:bg-brand-500 dark:text-brand-950 dark:ring-brand-500'
+  }
+  if (props.takenBy) {
+    return 'cursor-not-allowed bg-brand-50/60 text-zinc-500 ring-brand-500/40 dark:bg-brand-400/5 dark:text-zinc-400 dark:ring-brand-400/30'
+  }
+  if (disabled.value) {
+    return 'cursor-not-allowed bg-zinc-50 text-zinc-400 ring-zinc-950/5 dark:bg-white/[0.02] dark:text-zinc-600 dark:ring-white/5'
+  }
+  const open =
+    'bg-white text-zinc-900 ring-zinc-950/10 hover:-translate-y-px hover:shadow-md dark:bg-zinc-900 dark:text-zinc-100 dark:ring-white/10'
+  return props.makeup
+    ? `${open} hover:ring-amber-400 dark:hover:ring-amber-400/70`
+    : `${open} hover:ring-brand-400 dark:hover:ring-brand-400/70`
+})
 </script>
 
 <template>
   <button
     type="button"
     class="flex w-full min-w-0 flex-col rounded-xl px-3 py-2 text-left ring-1 transition duration-150"
-    :class="
-      selected
-        ? 'bg-brand-600 text-white shadow-md shadow-brand-600/25 ring-brand-600 dark:bg-brand-500 dark:text-brand-950 dark:ring-brand-500'
-        : takenBy
-          ? 'cursor-not-allowed bg-brand-50/60 text-zinc-500 ring-brand-500/40 dark:bg-brand-400/5 dark:text-zinc-400 dark:ring-brand-400/30'
-          : disabled
-            ? 'cursor-not-allowed bg-zinc-50 text-zinc-400 ring-zinc-950/5 dark:bg-white/[0.02] dark:text-zinc-600 dark:ring-white/5'
-            : 'bg-white text-zinc-900 ring-zinc-950/10 hover:-translate-y-px hover:shadow-md hover:ring-brand-400 dark:bg-zinc-900 dark:text-zinc-100 dark:ring-white/10 dark:hover:ring-brand-400/70'
-    "
+    :class="buttonClass"
     :disabled="disabled"
     :aria-pressed="selected"
     :data-testid="`slot-${option.value}`"

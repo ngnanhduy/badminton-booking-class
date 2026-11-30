@@ -469,6 +469,7 @@ const en: Messages = {
     today: 'Today',
     colAttendance: 'Attendance',
     bookedSlots: 'Booked: {slots}',
+    legendSession: 'Regular class',
     daySlots: '{n} slot | {n} slots',
     attendanceTitle: 'Present at {attended} of {total} marked sessions',
     sessions: '{n} session | {n} sessions',

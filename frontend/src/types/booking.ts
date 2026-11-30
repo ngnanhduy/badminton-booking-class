@@ -188,8 +188,11 @@ export interface Member {
   weeks: number
   /** Sessions booked in total (make-up classes included). */
   sessions: number
-  /** Their classes in the chosen week (a make-up class included, not marked as one), or null. */
-  week: { count: number; slots: string[] } | null
+  /**
+   * Their classes in the chosen week (a make-up class included), or null. `makeupSlot` is the
+   * one that is the make-up class, left out when they have none.
+   */
+  week: { count: number; slots: string[]; makeupSlot?: string } | null
   lastWeekLabel: string
   firstBookedAt: string
   lastBookedAt: string

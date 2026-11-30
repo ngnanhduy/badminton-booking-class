@@ -266,9 +266,14 @@ describe('make-up classes', () => {
     expect(await minhAnh()).toMatchObject({ count: 1, slots: [MON], makeupSlot: WED })
     const week = (await inject('GET', '/admin/weeks')).json().weeks.find((w: { id: string }) => w.id === weekId)
     expect(week).toMatchObject({ bookings: 1, sessions: 2, counts: { [MON]: 1, [WED]: 1 } })
-    // The public members list shows it with their other classes (not labelled as make-up).
+    // The public members list shows it with their other classes, marked as the make-up class
+    // (but never its note).
     const members = (await inject('GET', '/members')).json().members
-    expect(members[0]).toMatchObject({ sessions: 2, week: { count: 2, slots: [MON, WED] } })
+    expect(members[0]).toMatchObject({
+      sessions: 2,
+      week: { count: 2, slots: [MON, WED], makeupSlot: WED },
+    })
+    expect(JSON.stringify(members[0])).not.toContain('Bù ca 3/11')
   })
 
   it('only accepts the week’s make-up slots, under the same rules as sessions', async () => {

@@ -52,6 +52,16 @@ describe('SlotOption', () => {
     expect(wrapper.text()).toContain('Đã chọn cho Buổi bù')
   })
 
+  it('fills a selected make-up option with amber instead of green', () => {
+    const normal = render({ selected: true }).get('button').classes()
+    expect(normal).toContain('bg-brand-600')
+    expect(normal).not.toContain('bg-amber-500')
+
+    const makeup = render({ selected: true, makeup: true }).get('button').classes()
+    expect(makeup).toContain('bg-amber-500')
+    expect(makeup).not.toContain('bg-brand-600')
+  })
+
   it('is disabled when another session is already on the same day', () => {
     const wrapper = render({ sameDayAs: 'Buổi 1' })
     expect(wrapper.get('button').attributes('disabled')).toBeDefined()

@@ -134,8 +134,11 @@ function createDemoHistory(): PastSchedule[] {
   ]
 }
 
-/** Slots booked that week; `marks` (slot → present) feed the week's attendance total. */
-type DemoWeek = { slots: string[]; marks?: Record<string, boolean> }
+/**
+ * Slots booked that week (the make-up class included, and named in `makeupSlot`); `marks`
+ * (slot → present) feed the week's attendance total.
+ */
+type DemoWeek = { slots: string[]; makeupSlot?: string; marks?: Record<string, boolean> }
 
 /** A few sample members for the demo dashboard, with their booking in `week`. */
 function createDemoMembers(currentWeek: string, week: string) {
@@ -150,7 +153,13 @@ function createDemoMembers(currentWeek: string, week: string) {
     return {
       zaloName,
       ...totals,
-      week: booked ? { count: booked.slots.length, slots: booked.slots } : null,
+      week: booked
+        ? {
+            count: booked.slots.length,
+            slots: booked.slots,
+            ...(booked.makeupSlot && { makeupSlot: booked.makeupSlot }),
+          }
+        : null,
       marks: { ...booked?.marks },
       lastWeekLabel: latest,
       firstBookedAt: '2026-09-01T10:00:00.000Z',
@@ -193,7 +202,12 @@ function createDemoMembers(currentWeek: string, week: string) {
     member(
       'Quang Đỗ',
       { weeks: 1, sessions: 2, attended: 0, absent: 0 },
-      { [currentWeek]: { slots: ['Thứ 7 14h - 16h', 'Chủ nhật 10h - 12h'] } },
+      {
+        [currentWeek]: {
+          slots: ['Thứ 7 14h - 16h', 'Chủ nhật 10h - 12h'],
+          makeupSlot: 'Chủ nhật 10h - 12h',
+        },
+      },
     ),
   ]
 }
@@ -236,7 +250,14 @@ export function createMockApi(latencyMs = 600): BookingApi {
           zaloName: b.zaloName,
           weeks: 1,
           sessions: classes.length,
-          week: weekLabel === config.weekLabel ? { count: classes.length, slots: classes } : null,
+          week:
+            weekLabel === config.weekLabel
+              ? {
+                  count: classes.length,
+                  slots: classes,
+                  ...(b.makeupSlot && { makeupSlot: b.makeupSlot }),
+                }
+              : null,
           lastWeekLabel: b.weekLabel,
           firstBookedAt: now,
           lastBookedAt: now,
