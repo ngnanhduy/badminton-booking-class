@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted } from 'vue'
-import { CalendarClock, CalendarDays, Lock, RefreshCw, WifiOff } from '@lucide/vue'
+import { CalendarClock, CalendarDays, Lock } from '@lucide/vue'
 
 import BookingForm from '@/components/booking/BookingForm.vue'
 import BookingHero from '@/components/booking/BookingHero.vue'
@@ -13,10 +13,10 @@ import BaseAlert from '@/components/ui/BaseAlert.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
 import BaseCard from '@/components/ui/BaseCard.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
+import LoadErrorCard from '@/components/ui/LoadErrorCard.vue'
 import { usePages } from '@/composables/usePages'
-import { appConfig } from '@/config/app'
+import { appConfig, DEMO_RETURNING_CONTACT } from '@/config/app'
 import { formatWhen } from '@/i18n/format'
-import { DEMO_RETURNING_CONTACT } from '@/services/mockApi'
 import { useBookingStore } from '@/stores/booking'
 import { useScheduleStore } from '@/stores/schedule'
 
@@ -90,18 +90,13 @@ function startOver() {
         leave-active-class="transition duration-150 ease-in"
         leave-to-class="opacity-0"
       >
-        <BaseCard v-if="schedule.status === 'error'" key="error">
-          <EmptyState
-            :icon="WifiOff"
-            tone="danger"
-            :title="$t('common.scheduleLoadFailed')"
-            :description="schedule.error"
-          >
-            <BaseButton :icon="RefreshCw" @click="schedule.load({ force: true })">
-              {{ $t('common.retry') }}
-            </BaseButton>
-          </EmptyState>
-        </BaseCard>
+        <LoadErrorCard
+          v-if="schedule.status === 'error'"
+          key="error"
+          :title="$t('common.scheduleLoadFailed')"
+          :description="schedule.error"
+          @retry="schedule.load({ force: true })"
+        />
 
         <BookingSkeleton v-else-if="!schedule.config" key="loading" />
 

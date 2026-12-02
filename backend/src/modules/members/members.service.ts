@@ -1,15 +1,11 @@
-import { count, eq } from 'drizzle-orm'
+import { sql } from 'drizzle-orm'
 
-import { attendance, bookings, weeks, type BookingRow } from '../../db/schema.js'
-import { notFound } from '../../lib/errors.js'
+import { attendance, bookings, weeks } from '../../db/schema.js'
+import { weekNotFound } from '../../lib/errors.js'
+import { bookedSlotsOf, type BookingSlots } from '../../lib/slots.js'
 import type { AppDeps } from '../../types.js'
 import { decryptContact, decryptName } from '../bookings/booking.service.js'
-import {
-  getCurrentWeek,
-  newestFirst,
-  registrationStatus,
-  type RegistrationStatus,
-} from '../weeks/weeks.service.js'
+import { currentOf, newestFirst, registrationStatus, type RegistrationStatus } from '../weeks/weeks.service.js'
 
 /**
  * One student across every week still kept (within the retention period). The public list
@@ -62,43 +58,14 @@ export interface MemberList {
   members: MemberView[]
 }
 
-/** The classes a booking comes to: its sessions, then its make-up class if any. */
-const slotsOf = (row: BookingRow) => {
-  const slots = [row.slot1, row.slot2, row.slot3].slice(0, row.sessionCount).map((s) => s ?? '')
-  if (row.makeupSlot) slots.push(row.makeupSlot)
-  return slots
-}
-
 /** A member's chosen week: all its classes, and which one is the make-up class. */
-const weekOf = (row: BookingRow): NonNullable<MemberView['week']> => {
-  const slots = slotsOf(row)
+const weekOf = (row: BookingSlots): NonNullable<MemberView['week']> => {
+  const slots = bookedSlotsOf(row)
   return {
     count: slots.length,
     slots,
     ...(row.makeupSlot ? { makeupSlot: row.makeupSlot } : {}),
   }
-}
-
-/** Weeks newest first, with how many students booked each. */
-async function listMemberWeeks(deps: AppDeps, currentLabel: string): Promise<MemberWeek[]> {
-  const [rows, booked] = await Promise.all([
-    deps.db
-      .select()
-      .from(weeks)
-      .orderBy(...newestFirst),
-    deps.db
-      .select({ weekLabel: bookings.weekLabel, n: count() })
-      .from(bookings)
-      .groupBy(bookings.weekLabel),
-  ])
-  const perWeek = new Map(booked.map((b) => [b.weekLabel, Number(b.n)]))
-  return rows.map((w) => ({
-    weekLabel: w.label,
-    startDate: w.startDate,
-    status: registrationStatus(w),
-    current: w.label === currentLabel,
-    bookings: perWeek.get(w.label) ?? 0,
-  }))
 }
 
 export interface ListMembersOptions {
@@ -109,6 +76,9 @@ export interface ListMembersOptions {
 /**
  * Groups every booking by student (same phone/email, via its blind index). `week` picks the
  * week whose bookings are shown per member (default: the current week).
+ *
+ * Three queries, run at once: the weeks (which also give the current week), the booking
+ * columns the dashboard needs, and attendance totals per booking (counted in SQL).
  */
 export async function listMembers(
   deps: AppDeps,
@@ -116,40 +86,73 @@ export async function listMembers(
   { withContact = false }: ListMembersOptions = {},
 ): Promise<MemberList> {
   const { db, keyring } = deps
-  const currentLabel = (await getCurrentWeek(db)).label
-  let weekLabel = currentLabel
-  if (week && week !== currentLabel) {
-    const [found] = await db.select({ label: weeks.label }).from(weeks).where(eq(weeks.label, week))
-    if (!found) throw notFound('WEEK_NOT_FOUND', 'Không tìm thấy tuần học.')
-    weekLabel = found.label
-  }
-
-  const [weekList, rows, marks] = await Promise.all([
-    listMemberWeeks(deps, currentLabel),
-    db.select().from(bookings),
-    db.select({ bookingId: attendance.bookingId, present: attendance.present }).from(attendance),
+  const [weekRows, rows, marks] = await Promise.all([
+    db
+      .select({
+        label: weeks.label,
+        startDate: weeks.startDate,
+        open: weeks.open,
+        opensAt: weeks.opensAt,
+        closesAt: weeks.closesAt,
+      })
+      .from(weeks)
+      .orderBy(...newestFirst),
+    db
+      .select({
+        id: bookings.id,
+        weekLabel: bookings.weekLabel,
+        contactHash: bookings.contactHash,
+        nameEnc: bookings.nameEnc,
+        // The contact ciphertext is only read for the admin list.
+        contactEnc: sql<string | null>`${withContact ? bookings.contactEnc : sql`NULL`}`,
+        sessionCount: bookings.sessionCount,
+        slot1: bookings.slot1,
+        slot2: bookings.slot2,
+        slot3: bookings.slot3,
+        makeupSlot: bookings.makeupSlot,
+        createdAt: bookings.createdAt,
+        updatedAt: bookings.updatedAt,
+      })
+      .from(bookings),
+    db
+      .select({
+        bookingId: attendance.bookingId,
+        attended: sql<number>`count(*) FILTER (WHERE ${attendance.present})::int`,
+        absent: sql<number>`count(*) FILTER (WHERE NOT ${attendance.present})::int`,
+      })
+      .from(attendance)
+      .groupBy(attendance.bookingId),
   ])
 
-  const marksByBooking = new Map<string, { attended: number; absent: number }>()
-  for (const m of marks) {
-    let tally = marksByBooking.get(m.bookingId)
-    if (!tally) marksByBooking.set(m.bookingId, (tally = { attended: 0, absent: 0 }))
-    if (m.present) tally.attended++
-    else tally.absent++
-  }
-  const weekAttendance = { present: 0, absent: 0 }
-  for (const row of rows) {
-    if (row.weekLabel !== weekLabel) continue
-    weekAttendance.present += marksByBooking.get(row.id)?.attended ?? 0
-    weekAttendance.absent += marksByBooking.get(row.id)?.absent ?? 0
-  }
+  const current = currentOf(weekRows)
+  if (!current) throw new Error('No week found — run migrations')
+  const weekLabel = week ?? current.label
+  if (!weekRows.some((w) => w.label === weekLabel)) throw weekNotFound()
 
-  const groups = new Map<string, BookingRow[]>()
+  const marksByBooking = new Map(
+    marks.map((m) => [m.bookingId, { attended: Number(m.attended), absent: Number(m.absent) }]),
+  )
+  const weekAttendance = { present: 0, absent: 0 }
+  const perWeek = new Map<string, number>()
+  const groups = new Map<string, (typeof rows)[number][]>()
   for (const row of rows) {
+    perWeek.set(row.weekLabel, (perWeek.get(row.weekLabel) ?? 0) + 1)
+    if (row.weekLabel === weekLabel) {
+      weekAttendance.present += marksByBooking.get(row.id)?.attended ?? 0
+      weekAttendance.absent += marksByBooking.get(row.id)?.absent ?? 0
+    }
     const group = groups.get(row.contactHash)
     if (group) group.push(row)
     else groups.set(row.contactHash, [row])
   }
+
+  const weekList = weekRows.map((w) => ({
+    weekLabel: w.label,
+    startDate: w.startDate,
+    status: registrationStatus(w),
+    current: w.label === current.label,
+    bookings: perWeek.get(w.label) ?? 0,
+  }))
 
   const members = [...groups.values()].map((group): MemberView => {
     group.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
@@ -163,10 +166,11 @@ export async function listMembers(
       absent += tally?.absent ?? 0
     }
     return {
-      // Only the name is decrypted; the contact column is read only for the admin list.
+      // Only the name is decrypted; the contact only for the admin list.
       // Every booking of a group has the same contact (that's how they are grouped).
       zaloName: decryptName(keyring, latest),
-      ...(withContact && { contact: decryptContact(keyring, latest) }),
+      ...(withContact &&
+        latest.contactEnc && { contact: decryptContact(keyring, { id: latest.id, contactEnc: latest.contactEnc }) }),
       weeks: group.length,
       sessions: group.reduce((sum, r) => sum + r.sessionCount + (r.makeupSlot ? 1 : 0), 0),
       week: chosen ? weekOf(chosen) : null,

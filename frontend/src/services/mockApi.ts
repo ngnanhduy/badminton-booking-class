@@ -10,6 +10,7 @@ import type {
   ScheduleConfig,
   SubmitResponse,
 } from '@/types/booking'
+import { DEMO_RETURNING_CONTACT } from '@/config/app'
 import { normalizeContact } from '@/utils/contact'
 import { parseSlot, slotCapacity } from '@/utils/slots'
 import type { BookingApi } from './api'
@@ -121,9 +122,6 @@ const DEMO_PAST_WEEKS = [
   { weekLabel: '2/11 - 8/11', startDate: '2026-11-02' },
   { weekLabel: '26/10 - 1/11', startDate: '2026-10-26' },
 ]
-
-/** In demo mode, this phone number has earlier weeks, to try the schedule suggestions. */
-export const DEMO_RETURNING_CONTACT = '0901234567'
 
 function createDemoHistory(): PastSchedule[] {
   const [lastWeek, twoWeeksAgo] = DEMO_PAST_WEEKS.map((w) => w.weekLabel) as [string, string]

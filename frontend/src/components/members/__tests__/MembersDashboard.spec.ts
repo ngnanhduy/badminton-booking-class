@@ -112,6 +112,71 @@ describe('MembersDashboard week roster', () => {
     expect(wrapper.find('ul[aria-label="Chú thích"]').exists()).toBe(false)
   })
 
+  it('filters by time, on any day or with a day for one class', async () => {
+    server.publicList.mockImplementation(async () => ({
+      ...list(false),
+      members: [
+        member('Minh Anh', ['Thứ 2 18h - 20h', 'Thứ 4 20h - 22h']),
+        member('Lan', ['Thứ 4 18h - 20h']),
+        member('Hoa', ['Thứ 2 20h - 22h']),
+        member('Tú', ['Thứ 6 8h - 10h']),
+        { ...member('Bình', []), week: null },
+      ],
+    }))
+    const wrapper = await mountDashboard()
+
+    const names = () => wrapper.findAll('li').map((li) => li.find('p.font-semibold').text())
+    const group = (label: string) => wrapper.get(`[role="group"][aria-label="${label}"]`)
+    const chip = (label: string, text: string) =>
+      group(label)
+        .findAll('button')
+        .find((b) => b.text().startsWith(text))!
+    const byDay = (text: string) => chip('Lọc theo ngày tập', text)
+    const byTime = (text: string) => chip('Lọc theo giờ tập', text)
+    const timeChips = () =>
+      group('Lọc theo giờ tập')
+        .findAll('button')
+        .map((b) => b.text())
+
+    // Earliest first, each with the students coming at that time on any day.
+    expect(timeChips()).toEqual(['Mọi giờ', '8h – 10h1', '18h – 20h2', '20h – 22h2'])
+
+    await byTime('18h').trigger('click')
+    expect(names()).toEqual(['Lan', 'Minh Anh'])
+    // Days count the students coming at that time; those who didn't book are left out.
+    expect(byDay('T2').text()).toMatch(/1$/)
+    expect(byDay('T4').text()).toMatch(/1$/)
+    expect(byDay('T6').text()).toMatch(/0$/)
+    expect(wrapper.text()).not.toContain('Bình')
+
+    // With a day: only that day's times, and one class.
+    await byDay('T2').trigger('click')
+    expect(names()).toEqual(['Minh Anh'])
+    expect(timeChips()).toEqual(['Mọi giờ', '18h – 20h1', '20h – 22h1'])
+    await byTime('20h').trigger('click')
+    expect(names()).toEqual(['Hoa'])
+
+    // A day without the chosen time: back to any time, not a filter by a hidden chip.
+    await byDay('T6').trigger('click')
+    expect(timeChips()).toEqual(['Mọi giờ', '8h – 10h1'])
+    expect(byTime('Mọi giờ').attributes('aria-pressed')).toBe('true')
+    expect(names()).toEqual(['Tú'])
+
+    // "Didn't book" has no time: it clears the time, and back to any time shows everyone.
+    await byTime('8h').trigger('click')
+    await byDay('Chưa đăng ký').trigger('click')
+    expect(byTime('Mọi giờ').attributes('aria-pressed')).toBe('true')
+    expect(timeChips()).toHaveLength(4)
+    expect(names()).toEqual(['Bình'])
+    await byDay('Tất cả').trigger('click')
+    expect(names()).toHaveLength(5)
+  })
+
+  it('has no time filter when the week has a single time', async () => {
+    const wrapper = await mountDashboard()
+    expect(wrapper.find('[aria-label="Lọc theo giờ tập"]').exists()).toBe(false)
+  })
+
   it('shows a make-up class in amber, apart from regular classes, with a legend', async () => {
     const slots = ['Thứ 2 18h - 20h', 'Thứ 4 18h - 20h']
     server.publicList.mockImplementation(async () => ({

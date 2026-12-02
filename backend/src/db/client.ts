@@ -16,6 +16,10 @@ import * as schema from './schema.js'
 import { pgConnectionOptions, type SslMode } from './ssl.js'
 
 export type Db = PgDatabase<PgQueryResultHKT, typeof schema>
+/** Anything that can run a SELECT: the database or an open transaction. */
+export type Reader = Pick<Db, 'select'>
+/** An open transaction (the callback argument of `db.transaction`). */
+export type Tx = Parameters<Parameters<Db['transaction']>[0]>[0]
 
 export interface Database {
   db: Db

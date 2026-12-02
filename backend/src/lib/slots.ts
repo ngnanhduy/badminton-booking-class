@@ -48,6 +48,31 @@ export function slotTime(label: string): { start: number; end: number } | null {
   return { start, end }
 }
 
+/** The slot columns of a booking row. */
+export interface BookingSlots {
+  sessionCount: number
+  slot1: string
+  slot2: string | null
+  slot3: string | null
+  /** Make-up class slot, or null for none. */
+  makeupSlot: string | null
+}
+
+/** A booking's slot per session, in order (one per booked session). */
+export const sessionSlotsOf = (b: BookingSlots): string[] =>
+  [b.slot1, b.slot2, b.slot3].slice(0, b.sessionCount).map((s) => s ?? '')
+
+/** Every class a booking comes to: its sessions, then its make-up class if any. */
+export const bookedSlotsOf = (b: BookingSlots): string[] =>
+  b.makeupSlot ? [...sessionSlotsOf(b), b.makeupSlot] : sessionSlotsOf(b)
+
+/** Adds a booking's places to per-slot counts: one per slot column that is set. */
+export function countPlaces(counts: Record<string, number>, b: Omit<BookingSlots, 'sessionCount'>) {
+  for (const slot of [b.slot1, b.slot2, b.slot3, b.makeupSlot]) {
+    if (slot) counts[slot] = (counts[slot] ?? 0) + 1
+  }
+}
+
 /** A week's places per slot: a default, and the slots that have their own limit. */
 export interface SlotLimits {
   /** Default places per slot, or null for no limit. */

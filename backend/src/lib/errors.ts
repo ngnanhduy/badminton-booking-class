@@ -29,3 +29,5 @@ export const notFound = (code: string, message: string, params?: ErrorParams) =>
   new AppError(404, code, message, params)
 export const conflict = (code: string, message: string, params?: ErrorParams) =>
   new AppError(409, code, message, params)
+
+export const weekNotFound = () => notFound('WEEK_NOT_FOUND', 'Không tìm thấy tuần học.')

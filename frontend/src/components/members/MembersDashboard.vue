@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useRoute, useRouter } from 'vue-router'
 import {
   ArrowUpDown,
+  CalendarDays,
   CalendarRange,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  Clock,
   Eye,
   EyeOff,
   FileSpreadsheet,
@@ -18,14 +19,17 @@ import {
   UsersRound,
 } from '@lucide/vue'
 
+import FilterChips, { type FilterChip } from '@/components/members/FilterChips.vue'
 import MemberRow from '@/components/members/MemberRow.vue'
 import BaseAlert from '@/components/ui/BaseAlert.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
 import BaseCard from '@/components/ui/BaseCard.vue'
 import BaseSelect from '@/components/ui/BaseSelect.vue'
+import ColorLegend from '@/components/ui/ColorLegend.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
+import StatTiles from '@/components/ui/StatTiles.vue'
+import { useWeekQuery } from '@/composables/useWeekQuery'
 import { dayName, slotShort, startTime, timeRange } from '@/i18n/format'
-
 import { adminApi } from '@/services/admin'
 import { api, ApiError, errorMessage } from '@/services/api'
 import { useAuthStore } from '@/stores/auth'
@@ -34,11 +38,8 @@ import type { SelectOption } from '@/types/ui'
 import { attendanceRate, formatPercent, membersFileName, membersSheet } from '@/utils/members'
 import { mergeSlots } from '@/utils/slots'
 import { dayMonth, dayTiming, weekDayDate, type DayTiming } from '@/utils/week'
-import { downloadXlsx } from '@/utils/xlsx'
 
 const { t } = useI18n()
-const route = useRoute()
-const router = useRouter()
 // Only shows the admin buttons (phone/email, Excel export); the list itself is public and the
 // server checks the role. (The header's user menu loads the session.)
 const auth = useAuthStore()
@@ -67,26 +68,23 @@ const sortOptions = computed(() =>
 /** Day chip: a weekday index (0 = Monday), every day, or the students who didn't book. */
 type DayFilter = 'all' | 'none' | number
 const dayFilter = ref<DayFilter>('all')
+/**
+ * Time chip: the students coming at that time ("18h – 20h", by `slot.time`), on the chosen day
+ * or any day; '' = any time. With a day it gives one class's list, e.g. Monday 18h – 20h.
+ */
+const timeFilter = ref('')
 /** The "didn't book" list starts folded, so the people coming this week come first. */
 const notBookedExpanded = ref(false)
 
 // ── Week ────────────────────────────────────────────────────────────────────────────────
-
-/** Week chosen in the URL (`?week=<label>`, as on the admin pages); undefined = current. */
-const selectedWeek = computed(() => {
-  const week = route.query.week
-  return typeof week === 'string' && week ? week : undefined
-})
 
 const currentWeek = computed(() => weeks.value.find((w) => w.current))
 const isCurrent = computed(
   () => !currentWeek.value || weekLabel.value === currentWeek.value.weekLabel,
 )
 
-function selectWeek(week: string | undefined) {
-  const current = !week || week === currentWeek.value?.weekLabel
-  router.replace({ query: { ...route.query, week: current ? undefined : week } })
-}
+/** Week chosen in the URL (`?week=<label>`, as on the admin pages); undefined = current. */
+const { selectedWeek, selectWeek } = useWeekQuery(() => currentWeek.value?.weekLabel)
 
 /** The current week is the empty value, so the URL stays clean by default. */
 const weekOptions = computed<SelectOption[]>(() =>
@@ -224,7 +222,9 @@ interface BookedRow {
 }
 interface WeekDay {
   dayIndex: number
-  /** Any slot of the day, for its name. */
+  /** Short day name: "T2" / "Mon". */
+  name: string
+  /** Any slot of the day, for its time. */
   first: Slot
   /** "17/11", or "" when the week has no readable date. */
   date: string
@@ -270,6 +270,7 @@ const days = computed<WeekDay[]>(() => {
       const date = weekDayDate(shownWeek.value, dayIndex, now)
       return {
         dayIndex,
+        name: dayName(slots[0]!, 'short'),
         first: slots[0]!,
         date: date ? dayMonth(date) : '',
         timing: date ? dayTiming(date, now) : null,
@@ -279,7 +280,67 @@ const days = computed<WeekDay[]>(() => {
     })
 })
 
+const isMakeup = (row: BookedRow, slot: Slot) => !!row.makeupSlot && slot.value === row.makeupSlot
+/** "T2 · 18h – 20h, T4 · 18h – 20h (Buổi bù)" */
+const slotList = (row: BookedRow, slots: Slot[]) =>
+  slots
+    .map((s) => (isMakeup(row, s) ? `${slotShort(s)} (${t('common.makeup')})` : slotShort(s)))
+    .join(', ')
+
+/** One day of a student's row. */
+interface DayCell {
+  day: WeekDay
+  /** Their slots that day, earliest first (none = not coming). */
+  slots: Slot[]
+  /** Start times shown in the cell: "18h, 20h". */
+  times: string
+  /** Full slots for the tooltip, the make-up class marked. */
+  title: string
+  tone: 'none' | 'session' | 'makeup'
+}
+
+/**
+ * Each booked student with a cell per column of `days`. Worked out once per load (and language),
+ * not on every render: searching, sorting and day chips only filter these rows.
+ */
+const rows = computed(() =>
+  booked.value.map((row) => ({
+    ...row,
+    /** Their whole week, for screen readers. */
+    label: slotList(row, row.slots),
+    cells: days.value.map((day): DayCell => {
+      const slots = row.byDay.get(day.dayIndex) ?? []
+      return {
+        day,
+        slots,
+        times: slots.map(startTime).join(', '),
+        title: slotList(row, slots),
+        tone: !slots.length ? 'none' : slots.some((s) => isMakeup(row, s)) ? 'makeup' : 'session',
+      }
+    }),
+  })),
+)
+
 const notBooked = computed(() => members.value.filter((m) => !m.week))
+
+/** Every time of day booked in the loaded week (one per time, whatever the day), earliest first. */
+const times = computed<Slot[]>(() => {
+  const byTime = new Map<string, Slot>()
+  for (const day of days.value) {
+    for (const slot of day.slots) if (!byTime.has(slot.time)) byTime.set(slot.time, slot)
+  }
+  return [...byTime.values()].sort(
+    (a, b) => (a.start ?? 99) - (b.start ?? 99) || (a.end ?? 99) - (b.end ?? 99),
+  )
+})
+
+/** The times offered: those of the chosen day only, or every time of the week. */
+const dayTimes = computed(() => {
+  const day = days.value.find((d) => d.dayIndex === dayFilter.value)
+  return day
+    ? times.value.filter((time) => day.slots.some((s) => s.time === time.time))
+    : times.value
+})
 
 // A day that isn't in the newly loaded week: go back to every day.
 watch([days, notBooked], () => {
@@ -291,6 +352,25 @@ watch([days, notBooked], () => {
   )
     dayFilter.value = 'all'
 })
+// A time the chosen day (or the newly loaded week) doesn't have: go back to any time, rather
+// than filter by a chip that isn't shown.
+watch(dayTimes, (offered) => {
+  if (timeFilter.value && !offered.some((s) => s.time === timeFilter.value)) timeFilter.value = ''
+})
+// Students who didn't book have no time: picking one leaves the other.
+watch(dayFilter, (day) => {
+  if (day === 'none') timeFilter.value = ''
+})
+watch(timeFilter, (time) => {
+  if (time && dayFilter.value === 'none') dayFilter.value = 'all'
+})
+
+const atTime = (slot: Slot, time = timeFilter.value) => !time || slot.time === time
+const onDay = (slot: Slot, day = dayFilter.value) =>
+  typeof day !== 'number' || slot.dayIndex === day
+/** Booked students with a slot on `day` at `time` ("all" / '' = any). */
+const countAt = (day: DayFilter, time: string) =>
+  booked.value.filter((row) => row.slots.some((s) => onDay(s, day) && atTime(s, time))).length
 
 const search = computed(() => query.value.trim().toLocaleLowerCase('vi'))
 /** By name, or by phone/email when shown ("0912 345" finds 0912345678). */
@@ -311,57 +391,71 @@ const compare = (a: Member, b: Member) =>
     ? (attendanceRate(b) ?? -1) - (attendanceRate(a) ?? -1) || byName(a, b)
     : byName(a, b)
 
-/** Everyone coming that week, or on the chosen day; every day's column stays shown. */
+/** No day or time picked: the whole week. */
+const unfiltered = computed(() => dayFilter.value === 'all' && !timeFilter.value)
+
+/**
+ * Everyone coming that week, or on the chosen day and/or at the chosen time; every day's
+ * column stays shown.
+ */
 const visibleBooked = computed(() => {
-  const day = dayFilter.value
-  if (day === 'none') return []
-  return booked.value
-    .filter((r) => (day === 'all' || r.byDay.has(day)) && matches(r.member))
+  if (dayFilter.value === 'none') return []
+  return rows.value
+    .filter(
+      (r) => (unfiltered.value || r.slots.some((s) => onDay(s) && atTime(s))) && matches(r.member),
+    )
     .sort((a, b) => compare(a.member, b.member))
 })
 
 const visibleNotBooked = computed(() =>
-  dayFilter.value === 'all' || dayFilter.value === 'none'
+  unfiltered.value || dayFilter.value === 'none'
     ? notBooked.value.filter(matches).sort(compare)
     : [],
 )
 
 /** Folding only makes sense under the week's days; picked, searched or alone, it's open. */
 const notBookedFoldable = computed(
-  () => dayFilter.value === 'all' && !search.value && visibleBooked.value.length > 0,
+  () => unfiltered.value && !search.value && visibleBooked.value.length > 0,
 )
 const notBookedOpen = computed(() => !notBookedFoldable.value || notBookedExpanded.value)
 
-const chips = computed(() => [
-  {
-    value: 'all' as DayFilter,
-    label: t('members.filter.all'),
-    date: '',
-    count: null,
-    today: false,
-  },
+/** Day chips; with a time picked, each counts the students coming that day at that time. */
+const dayChips = computed((): FilterChip<DayFilter>[] => [
+  { value: 'all', label: t('members.filter.all') },
   ...days.value.map((d) => ({
-    value: d.dayIndex as DayFilter,
-    label: dayName(d.first, 'short'),
+    value: d.dayIndex,
+    label: d.name,
     date: d.date,
-    count: d.count,
+    count: timeFilter.value ? countAt(d.dayIndex, timeFilter.value) : d.count,
     today: d.timing === 'today',
   })),
   ...(notBooked.value.length
     ? [
         {
-          value: 'none' as DayFilter,
+          value: 'none' as const,
           label: t('members.filter.notBooked'),
-          date: '',
           count: notBooked.value.length,
-          today: false,
         },
       ]
     : []),
 ])
 
-/** The loaded week as a spreadsheet: everyone, whatever the search or day filter, in the chosen order. */
-function exportExcel() {
+/** Time chips: with a day picked, only that day's times, each counting its students that day. */
+const timeChips = computed((): FilterChip<string>[] => [
+  { value: '', label: t('members.filter.anyTime') },
+  ...dayTimes.value.map((slot) => ({
+    value: slot.time,
+    label: timeRange(slot),
+    count: countAt(dayFilter.value === 'none' ? 'all' : dayFilter.value, slot.time),
+  })),
+])
+
+/**
+ * The loaded week as a spreadsheet: everyone, whatever the search or day filter, in the chosen
+ * order. The spreadsheet writer is downloaded on first use (only admins export).
+ */
+async function exportExcel() {
+  const { downloadXlsx } = await import('@/utils/xlsx')
   downloadXlsx(
     membersSheet(members.value, shownWeek.value, compare),
     membersFileName(weekLabel.value),
@@ -396,31 +490,27 @@ const gridStyle = computed(() => {
  */
 const dayCell = 'w-9 shrink-0 sm:w-11 lg:w-auto lg:max-w-20 lg:min-w-0 lg:flex-1'
 
-/** With a day chip picked, the other days fade so its column stands out. */
-const dimmed = (day: WeekDay) =>
-  typeof dayFilter.value === 'number' && day.dayIndex !== dayFilter.value
-
-const slotsOn = (row: BookedRow, day: WeekDay) => row.byDay.get(day.dayIndex) ?? []
-const isMakeup = (row: BookedRow, slot: Slot) => !!row.makeupSlot && slot.value === row.makeupSlot
-/** "T2 · 18h – 20h, T4 · 18h – 20h (Buổi bù)" */
-const slotList = (row: BookedRow, slots: Slot[]) =>
-  slots
-    .map((s) => (isMakeup(row, s) ? `${slotShort(s)} (${t('common.makeup')})` : slotShort(s)))
-    .join(', ')
+/**
+ * With a day or time chip picked, what doesn't match fades so the rest stands out: other days'
+ * columns, and days (or a student's days) without a class at that time.
+ */
+const dimmed = (day: WeekDay, slots = day.slots) =>
+  (typeof dayFilter.value === 'number' && day.dayIndex !== dayFilter.value) ||
+  (!!timeFilter.value && !slots.some((s) => atTime(s)))
 
 /** Some student shown has a make-up class: the legend explains the amber. */
 const hasMakeup = computed(() => visibleBooked.value.some((row) => row.makeupSlot))
+const legend = computed(() => [
+  { label: t('members.legendSession'), swatch: 'bg-brand-400' },
+  { label: t('common.makeup'), swatch: 'bg-amber-400' },
+])
 
-function cellClass(row: BookedRow, day: WeekDay) {
-  const slots = slotsOn(row, day)
-  return [
-    !slots.length
-      ? 'text-zinc-400 ring-1 ring-zinc-950/[0.06] lg:ring-0 dark:text-zinc-500 dark:ring-white/[0.06]'
-      : slots.some((s) => isMakeup(row, s))
-        ? 'bg-amber-500/15 text-amber-800 ring-1 ring-amber-600/25 dark:bg-amber-400/15 dark:text-amber-200 dark:ring-amber-400/25'
-        : 'bg-brand-500/15 text-brand-800 ring-1 ring-brand-600/20 dark:bg-brand-400/15 dark:text-brand-200 dark:ring-brand-400/25',
-    dimmed(day) && 'opacity-40',
-  ]
+const CELL_TONES: Record<DayCell['tone'], string> = {
+  none: 'text-zinc-400 ring-1 ring-zinc-950/[0.06] lg:ring-0 dark:text-zinc-500 dark:ring-white/[0.06]',
+  makeup:
+    'bg-amber-500/15 text-amber-800 ring-1 ring-amber-600/25 dark:bg-amber-400/15 dark:text-amber-200 dark:ring-amber-400/25',
+  session:
+    'bg-brand-500/15 text-brand-800 ring-1 ring-brand-600/20 dark:bg-brand-400/15 dark:text-brand-200 dark:ring-brand-400/25',
 }
 </script>
 
@@ -494,17 +584,7 @@ function cellClass(row: BookedRow, day: WeekDay) {
       </div>
     </div>
 
-    <dl class="grid grid-cols-3 gap-2 sm:gap-3">
-      <div
-        v-for="s in stats"
-        :key="s.key"
-        class="min-w-0 rounded-2xl bg-white/90 px-3 py-3 ring-1 ring-zinc-950/[0.06] sm:px-4 dark:bg-zinc-900/70 dark:ring-white/10"
-      >
-        <dt class="text-xs text-zinc-500 dark:text-zinc-400">{{ s.label }}</dt>
-        <dd class="mt-0.5 text-2xl font-bold tracking-tight tabular-nums">{{ s.value }}</dd>
-        <dd class="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">{{ s.hint }}</dd>
-      </div>
-    </dl>
+    <StatTiles :stats="stats" />
 
     <BaseCard :padded="false" solid>
       <div class="space-y-3 p-4 sm:p-5">
@@ -543,46 +623,22 @@ function cellClass(row: BookedRow, day: WeekDay) {
           </button>
         </div>
 
-        <!-- Day chips: who comes which day. Scrolls sideways on phones. -->
-        <div
+        <!-- Who comes which day, and at what time: together, one class's list. -->
+        <FilterChips
           v-if="members.length"
-          role="group"
-          :aria-label="t('members.filterLabel')"
-          class="-mx-4 flex gap-1.5 overflow-x-auto px-4 pb-0.5 sm:-mx-5 sm:px-5"
-        >
-          <button
-            v-for="chip in chips"
-            :key="chip.value"
-            type="button"
-            :aria-pressed="dayFilter === chip.value"
-            class="flex h-8 shrink-0 items-center gap-1.5 rounded-full px-3 text-[0.8125rem] font-medium whitespace-nowrap ring-1 transition"
-            :class="
-              dayFilter === chip.value
-                ? 'bg-zinc-900 text-white ring-zinc-900 dark:bg-white dark:text-zinc-900 dark:ring-white'
-                : 'bg-white text-zinc-700 ring-zinc-950/10 hover:ring-zinc-950/25 dark:bg-zinc-950/40 dark:text-zinc-200 dark:ring-white/10 dark:hover:ring-white/25'
-            "
-            @click="dayFilter = chip.value"
-          >
-            <span
-              v-if="chip.today"
-              class="size-1.5 rounded-full bg-brand-500"
-              :title="t('members.today')"
-            />
-            <span class="font-semibold">{{ chip.label }}</span>
-            <span v-if="chip.date" class="tabular-nums opacity-70">{{ chip.date }}</span>
-            <span
-              v-if="chip.count !== null"
-              class="rounded-full px-1.5 text-[0.6875rem] font-semibold tabular-nums"
-              :class="
-                dayFilter === chip.value
-                  ? 'bg-white/20 dark:bg-zinc-900/15'
-                  : 'bg-zinc-950/[0.06] dark:bg-white/10'
-              "
-            >
-              {{ chip.count }}
-            </span>
-          </button>
-        </div>
+          v-model="dayFilter"
+          :chips="dayChips"
+          :label="t('members.filterLabel')"
+          :icon="CalendarDays"
+        />
+        <!-- Only worth it when the week has more than one time. -->
+        <FilterChips
+          v-if="times.length > 1"
+          v-model="timeFilter"
+          :chips="timeChips"
+          :label="t('members.timeFilterLabel')"
+          :icon="Clock"
+        />
       </div>
 
       <BaseAlert v-if="error" tone="danger" class="mx-4 mb-4 sm:mx-5">{{ error }}</BaseAlert>
@@ -637,7 +693,7 @@ function cellClass(row: BookedRow, day: WeekDay) {
                   "
                 >
                   <span v-if="day.timing === 'today'" class="size-1.5 rounded-full bg-brand-500" />
-                  {{ dayName(day.first, 'short') }}
+                  {{ day.name }}
                 </span>
                 <span v-if="day.date" class="tabular-nums">{{ day.date }}</span>
                 <span class="mt-0.5 tabular-nums">
@@ -654,7 +710,7 @@ function cellClass(row: BookedRow, day: WeekDay) {
         </div>
 
         <p
-          v-if="!days.length && dayFilter === 'all' && !search"
+          v-if="!days.length && unfiltered && !search"
           class="border-t border-zinc-950/5 px-4 py-4 text-sm text-zinc-500 sm:px-5 dark:border-white/[0.07] dark:text-zinc-400"
         >
           {{ t('members.noneBooked', { week: weekLabel }) }}
@@ -667,23 +723,27 @@ function cellClass(row: BookedRow, day: WeekDay) {
         >
           <MemberRow v-for="row in visibleBooked" :key="memberKey(row.member)" :member="row.member">
             <p class="sr-only">
-              {{ t('members.bookedSlots', { slots: slotList(row, row.slots) }) }}
+              {{ t('members.bookedSlots', { slots: row.label }) }}
             </p>
             <div class="flex gap-1 sm:gap-1.5" aria-hidden="true">
               <span
-                v-for="day in days"
-                :key="day.dayIndex"
+                v-for="cell in row.cells"
+                :key="cell.day.dayIndex"
                 class="flex min-h-9 flex-col items-center justify-center rounded-lg px-0.5 py-1 text-center text-[0.6875rem] leading-tight transition-opacity lg:h-7 lg:min-h-0 lg:rounded-md lg:py-0"
-                :class="[dayCell, cellClass(row, day)]"
-                :title="slotList(row, slotsOn(row, day)) || undefined"
+                :class="[
+                  dayCell,
+                  CELL_TONES[cell.tone],
+                  dimmed(cell.day, cell.slots) && 'opacity-40',
+                ]"
+                :title="cell.title || undefined"
               >
                 <!-- Phones: the day's name; every size: the start time when booked. -->
-                <span class="font-semibold lg:hidden">{{ dayName(day.first, 'short') }}</span>
+                <span class="font-semibold lg:hidden">{{ cell.day.name }}</span>
                 <span
-                  v-if="slotsOn(row, day).length"
+                  v-if="cell.slots.length"
                   class="max-w-full truncate tabular-nums lg:font-semibold"
                 >
-                  {{ slotsOn(row, day).map(startTime).join(', ') }}
+                  {{ cell.times }}
                 </span>
                 <span
                   v-else
@@ -694,20 +754,11 @@ function cellClass(row: BookedRow, day: WeekDay) {
           </MemberRow>
         </ul>
 
-        <ul
+        <ColorLegend
           v-if="hasMakeup"
-          class="flex flex-wrap gap-x-4 gap-y-1 border-t border-zinc-950/5 px-4 py-2.5 text-xs text-zinc-500 sm:px-5 dark:border-white/[0.07] dark:text-zinc-400"
-          :aria-label="t('common.legend')"
-        >
-          <li class="flex items-center gap-1.5">
-            <span class="size-2.5 rounded-sm bg-brand-400" aria-hidden="true" />
-            {{ t('members.legendSession') }}
-          </li>
-          <li class="flex items-center gap-1.5">
-            <span class="size-2.5 rounded-sm bg-amber-400" aria-hidden="true" />
-            {{ t('common.makeup') }}
-          </li>
-        </ul>
+          :items="legend"
+          class="gap-y-1 border-t border-zinc-950/5 px-4 py-2.5 text-xs text-zinc-500 sm:px-5 dark:border-white/[0.07] dark:text-zinc-400"
+        />
 
         <section
           v-if="visibleNotBooked.length"

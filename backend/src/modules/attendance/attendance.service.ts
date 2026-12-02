@@ -1,8 +1,9 @@
 import { eq, inArray, sql } from 'drizzle-orm'
 
 import { attendance, bookings } from '../../db/schema.js'
-import type { Db } from '../../db/client.js'
+import type { Reader } from '../../db/client.js'
 import { badRequest } from '../../lib/errors.js'
+import { bookedSlotsOf } from '../../lib/slots.js'
 import type { AppDeps } from '../../types.js'
 import { audit } from '../audit/audit.service.js'
 
@@ -13,7 +14,7 @@ export interface AttendanceMark {
 }
 
 /** Attendance marked so far for every booking of a week. Unmarked sessions have no entry. */
-export async function listAttendance(db: Pick<Db, 'select'>, weekLabel: string) {
+export async function listAttendance(db: Reader, weekLabel: string) {
   const rows = await db
     .select({
       bookingId: attendance.bookingId,
@@ -48,7 +49,7 @@ export async function markAttendance(
       .select({
         id: bookings.id,
         weekLabel: bookings.weekLabel,
-        count: bookings.sessionCount,
+        sessionCount: bookings.sessionCount,
         slot1: bookings.slot1,
         slot2: bookings.slot2,
         slot3: bookings.slot3,
@@ -61,9 +62,7 @@ export async function markAttendance(
     for (const mark of marks) {
       const booking = byId.get(mark.bookingId)
       if (!booking) throw badRequest('BOOKING_NOT_FOUND', 'Không tìm thấy đăng ký.')
-      const booked = [booking.slot1, booking.slot2, booking.slot3].slice(0, booking.count)
-      if (booking.makeupSlot) booked.push(booking.makeupSlot)
-      if (!booked.includes(mark.slot)) {
+      if (!bookedSlotsOf(booking).includes(mark.slot)) {
         throw badRequest('SLOT_NOT_BOOKED', `Học viên không đăng ký ca "${mark.slot}".`, {
           slot: mark.slot,
         })

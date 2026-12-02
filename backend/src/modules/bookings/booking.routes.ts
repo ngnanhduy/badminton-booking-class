@@ -1,12 +1,10 @@
 import type { FastifyPluginAsync } from 'fastify'
 
+import { RATE_LIMITS } from '../../lib/rate-limits.js'
 import { requirePage } from '../pages/pages.service.js'
 import { getSchedule } from '../schedule/schedule.service.js'
 import { ContactBody, SubmitBookingBody } from './booking.schemas.js'
 import { bookingHistory, deleteBookingByContact, lookupBooking, submitBooking } from './booking.service.js'
-
-/** Stricter limit for endpoints that take a phone/email, to slow down guessing. */
-const CONTACT_RATE_LIMIT = { rateLimit: { max: 10, timeWindow: '10 minutes' } }
 
 /**
  * Each endpoint works while a page that uses it is on: bookings are made (and changed) on the
@@ -14,16 +12,16 @@ const CONTACT_RATE_LIMIT = { rateLimit: { max: 10, timeWindow: '10 minutes' } }
  */
 export const bookingRoutes: FastifyPluginAsync = async (app) => {
   /** Create or update this week's booking. */
-  app.post('/bookings', { config: { rateLimit: { max: 20, timeWindow: '10 minutes' } } }, async (request, reply) => {
+  app.post('/bookings', { config: RATE_LIMITS.booking }, async (request, reply) => {
     await requirePage(request, 'booking')
     const input = SubmitBookingBody.parse(request.body)
     const result = await submitBooking(app.deps, input)
-    const config = await getSchedule(app.deps.db, app.deps.config)
+    const config = await getSchedule(app.deps)
     return reply.status(result.updated ? 200 : 201).send({ updated: result.updated, config })
   })
 
   /** Look up this week's booking by phone/email (POST so the contact never appears in URLs/logs). */
-  app.post('/bookings/lookup', { config: CONTACT_RATE_LIMIT }, async (request) => {
+  app.post('/bookings/lookup', { config: RATE_LIMITS.contact }, async (request) => {
     await requirePage(request, 'booking', 'edit')
     const { contact } = ContactBody.parse(request.body)
     return { booking: await lookupBooking(app.deps, contact) }
@@ -34,7 +32,7 @@ export const bookingRoutes: FastifyPluginAsync = async (app) => {
    * is already booked. Called as the student types their contact, so it gets a little more
    * room than lookup/delete.
    */
-  app.post('/bookings/history', { config: { rateLimit: { max: 20, timeWindow: '10 minutes' } } }, async (request) => {
+  app.post('/bookings/history', { config: RATE_LIMITS.booking }, async (request) => {
     await requirePage(request, 'booking')
     const { contact } = ContactBody.parse(request.body)
     return bookingHistory(app.deps, contact)
@@ -44,9 +42,9 @@ export const bookingRoutes: FastifyPluginAsync = async (app) => {
    * Delete this week's booking and its personal data. Works even with the edit page off: a
    * student's right to erasure doesn't depend on which pages are shown.
    */
-  app.post('/bookings/delete', { config: CONTACT_RATE_LIMIT }, async (request) => {
+  app.post('/bookings/delete', { config: RATE_LIMITS.contact }, async (request) => {
     const { contact } = ContactBody.parse(request.body)
     await deleteBookingByContact(app.deps, contact)
-    return { deleted: true, config: await getSchedule(app.deps.db, app.deps.config) }
+    return { deleted: true, config: await getSchedule(app.deps) }
   })
 }

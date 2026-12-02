@@ -459,9 +459,11 @@ const vi = {
       attendance: 'Chuyên cần cao nhất',
     },
     filterLabel: 'Lọc theo ngày tập',
+    timeFilterLabel: 'Lọc theo giờ tập',
     filter: {
       all: 'Tất cả',
       notBooked: 'Chưa đăng ký',
+      anyTime: 'Mọi giờ',
     },
     weekPicker: 'Chọn tuần',
     olderWeek: 'Tuần trước',

@@ -58,8 +58,8 @@ describe('membersSheet', () => {
     ])
   })
 
-  it('follows the chosen order and language', () => {
-    setLocale('en')
+  it('follows the chosen order and language', async () => {
+    await setLocale('en')
     const sheet = membersSheet(members, week, (a, b) => b.attended - a.attended)
     expect(sheet.name).toBe('Week 16/11 - 22/11')
     expect(sheet.columns[1]!.header).toBe('Monday 16/11')

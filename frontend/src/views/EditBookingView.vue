@@ -8,6 +8,7 @@ import BookedSessionList from '@/components/booking/BookedSessionList.vue'
 import BaseAlert from '@/components/ui/BaseAlert.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
 import BaseCard from '@/components/ui/BaseCard.vue'
+import WeekBadge from '@/components/ui/WeekBadge.vue'
 import { usePages } from '@/composables/usePages'
 import { api, errorMessage } from '@/services/api'
 import { useBookingStore } from '@/stores/booking'
@@ -84,12 +85,7 @@ async function deleteBooking() {
 <template>
   <div class="mx-auto max-w-6xl px-4 pt-10 pb-20 sm:px-6 sm:pt-14">
     <div class="mx-auto max-w-xl animate-fade-in-up">
-      <span
-        v-if="schedule.config"
-        class="inline-flex items-center rounded-full bg-brand-600/10 px-3 py-1 text-xs font-semibold text-brand-700 ring-1 ring-brand-600/15 dark:bg-brand-400/10 dark:text-brand-300 dark:ring-brand-400/20"
-      >
-        {{ t('common.week', { week: schedule.config.weekLabel }) }}
-      </span>
+      <WeekBadge v-if="schedule.config" :week="schedule.config.weekLabel" />
       <h1
         class="mt-4 text-4xl font-extrabold tracking-tight text-zinc-950 sm:text-5xl dark:text-white"
       >

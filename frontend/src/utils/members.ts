@@ -2,6 +2,7 @@ import { t } from '@/i18n'
 import { dayName, timeRange } from '@/i18n/format'
 import type { Member } from '@/types/booking'
 import { mergeSlots } from '@/utils/slots'
+import { fileNamePart } from '@/utils/download'
 import { dayMonth, weekDayDate } from '@/utils/week'
 import type { CellValue, Sheet, SheetColumn } from '@/utils/xlsx'
 
@@ -83,5 +84,4 @@ export function membersSheet(
 }
 
 /** "hoc-vien-16_11_-_22_11.xlsx" */
-export const membersFileName = (weekLabel: string) =>
-  `hoc-vien-${weekLabel.replace(/[^\w-]+/g, '_')}.xlsx`
+export const membersFileName = (weekLabel: string) => `hoc-vien-${fileNamePart(weekLabel)}.xlsx`

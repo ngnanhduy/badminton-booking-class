@@ -79,7 +79,7 @@ describe('SlotOption', () => {
   })
 
   it('is translated to English, with plurals and 24-hour times', async () => {
-    setLocale('en')
+    await setLocale('en')
     const wrapper = render({ count: 7 })
     expect(wrapper.text()).toContain('18:00 – 20:00')
     expect(wrapper.text()).toContain('1 place left')

@@ -112,8 +112,12 @@
 /*
  * Date/time pickers (@vuepic/vue-datepicker), themed with the app's colors. Dark mode follows
  * the `.dark` class like everything else, so the picker's own `dark` prop is never used.
+ *
+ * The picker's own CSS is loaded later, with the admin pages (see useDatePicker.ts), and sets
+ * the same variables on `.dp--theme-light`. `:root` makes these win whatever the order; every
+ * rule below already has more classes than the picker's single-class rules.
  */
-.dp--theme-light {
+:root .dp--theme-light {
   --dp-font-family: var(--font-sans);
   --dp-font-size: var(--text-sm);
   --dp-preview-font-size: var(--text-xs);

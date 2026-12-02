@@ -16,6 +16,7 @@ import { errorMessage } from '@/services/api'
 import { useScheduleStore } from '@/stores/schedule'
 import type { AdminBooking } from '@/types/admin'
 import { toCsv } from '@/utils/csv'
+import { downloadBlob, fileNamePart } from '@/utils/download'
 import { parseSlot } from '@/utils/slots'
 
 const { t } = useI18n()
@@ -112,12 +113,10 @@ function exportCsv() {
     formatDateTime(b.updatedAt),
   ])
   const csv = toCsv([header, ...lines])
-  const url = URL.createObjectURL(new Blob(['﻿', csv], { type: 'text/csv;charset=utf-8' }))
-  const link = document.createElement('a')
-  link.href = url
-  link.download = `dang-ky-${weekLabel.value.replace(/[^\w-]+/g, '_')}.csv`
-  link.click()
-  URL.revokeObjectURL(url)
+  downloadBlob(
+    new Blob(['﻿', csv], { type: 'text/csv;charset=utf-8' }),
+    `dang-ky-${fileNamePart(weekLabel.value)}.csv`,
+  )
 }
 </script>
 

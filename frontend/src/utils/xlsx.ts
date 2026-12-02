@@ -3,6 +3,7 @@
  * the parts go into an uncompressed ("stored") ZIP, which Excel, LibreOffice and Google Sheets
  * all open. Strings are written inline, so a cell starting with "=" stays text (no formulas).
  */
+import { downloadBlob } from './download'
 
 export type CellValue = string | number | null | undefined
 
@@ -290,14 +291,5 @@ export function buildXlsx(sheet: Sheet, date = new Date()): Uint8Array<ArrayBuff
 
 /** Builds the workbook and has the browser save it as `fileName`. */
 export function downloadXlsx(sheet: Sheet, fileName: string) {
-  const blob = new Blob([buildXlsx(sheet)], { type: XLSX_MIME })
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.href = url
-  link.download = fileName
-  document.body.append(link)
-  link.click()
-  link.remove()
-  // Some browsers read the blob after click() returns.
-  setTimeout(() => URL.revokeObjectURL(url), 0)
+  downloadBlob(new Blob([buildXlsx(sheet)], { type: XLSX_MIME }), fileName)
 }

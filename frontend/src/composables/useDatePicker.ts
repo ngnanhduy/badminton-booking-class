@@ -1,3 +1,7 @@
+// The picker's own styles come with the pickers (admin pages only), not with every page. The
+// app's theme for them is in main.css, with selectors that win whichever loads first.
+import '@vuepic/vue-datepicker/dist/main.css'
+
 import { computed } from 'vue'
 import { enGB, vi } from 'date-fns/locale'
 import { useI18n } from 'vue-i18n'

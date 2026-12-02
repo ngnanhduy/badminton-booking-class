@@ -8,15 +8,7 @@ import type {
   WeekSummary,
 } from '@/types/admin'
 import type { MemberList, PageId, ScheduleConfig } from '@/types/booking'
-import { request } from './api'
-
-/** "?a=1&b=2" from the defined values, or "". */
-function query(params: Record<string, string | undefined>) {
-  const search = new URLSearchParams()
-  for (const [key, value] of Object.entries(params)) if (value) search.set(key, value)
-  const text = search.toString()
-  return text ? `?${text}` : ''
-}
+import { query, request } from './api'
 
 /** Admin endpoints; the server checks the session's role on every call. */
 export const adminApi = {

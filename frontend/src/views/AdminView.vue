@@ -1,15 +1,20 @@
 <script setup lang="ts">
-import { computed, onMounted } from 'vue'
+import { computed, defineAsyncComponent, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { CalendarCog, ClipboardCheck, ClipboardList, PanelsTopLeft, UsersRound } from '@lucide/vue'
 
-import AdminAttendance from '@/components/admin/AdminAttendance.vue'
 import AdminBookings from '@/components/admin/AdminBookings.vue'
-import AdminPages from '@/components/admin/AdminPages.vue'
-import AdminSettings from '@/components/admin/AdminSettings.vue'
-import AdminUsers from '@/components/admin/AdminUsers.vue'
+import StatTiles from '@/components/ui/StatTiles.vue'
+import WeekBadge from '@/components/ui/WeekBadge.vue'
 import { useScheduleStore } from '@/stores/schedule'
+
+// The first tab comes with the page; the others are downloaded when opened (the settings tab
+// brings the date picker, the largest part of the admin page).
+const AdminAttendance = defineAsyncComponent(() => import('@/components/admin/AdminAttendance.vue'))
+const AdminSettings = defineAsyncComponent(() => import('@/components/admin/AdminSettings.vue'))
+const AdminPages = defineAsyncComponent(() => import('@/components/admin/AdminPages.vue'))
+const AdminUsers = defineAsyncComponent(() => import('@/components/admin/AdminUsers.vue'))
 
 const { t } = useI18n()
 const route = useRoute()
@@ -47,9 +52,10 @@ const stats = computed(() => {
   const c = schedule.config
   if (!c) return null
   return [
-    { label: t('admin.statStudents'), value: c.totalBookings },
-    { label: t('admin.statSeats'), value: schedule.totalSeatsTaken },
+    { key: 'students', label: t('admin.statStudents'), value: c.totalBookings },
+    { key: 'seats', label: t('admin.statSeats'), value: schedule.totalSeatsTaken },
     {
+      key: 'status',
       label: t('admin.statStatus'),
       value:
         schedule.registration === 'open'
@@ -68,12 +74,7 @@ const stats = computed(() => {
       class="flex animate-fade-in-up flex-col gap-6 lg:flex-row lg:items-end lg:justify-between"
     >
       <div>
-        <span
-          v-if="schedule.config"
-          class="inline-flex items-center rounded-full bg-brand-600/10 px-3 py-1 text-xs font-semibold text-brand-700 ring-1 ring-brand-600/15 dark:bg-brand-400/10 dark:text-brand-300 dark:ring-brand-400/20"
-        >
-          {{ t('common.week', { week: schedule.config.weekLabel }) }}
-        </span>
+        <WeekBadge v-if="schedule.config" :week="schedule.config.weekLabel" />
         <h1
           class="mt-4 text-4xl font-extrabold tracking-tight text-zinc-950 sm:text-5xl dark:text-white"
         >
@@ -83,18 +84,7 @@ const stats = computed(() => {
           {{ t('admin.intro') }}
         </p>
       </div>
-      <dl v-if="stats" class="grid grid-cols-3 gap-2 sm:gap-3">
-        <div
-          v-for="s in stats"
-          :key="s.label"
-          class="rounded-2xl bg-white/90 px-4 py-3 ring-1 ring-zinc-950/[0.06] dark:bg-zinc-900/70 dark:ring-white/10"
-        >
-          <dt class="text-xs text-zinc-500 dark:text-zinc-400">{{ s.label }}</dt>
-          <dd class="mt-0.5 text-lg font-bold tracking-tight whitespace-nowrap tabular-nums">
-            {{ s.value }}
-          </dd>
-        </div>
-      </dl>
+      <StatTiles v-if="stats" :stats="stats" size="sm" />
     </header>
 
     <div

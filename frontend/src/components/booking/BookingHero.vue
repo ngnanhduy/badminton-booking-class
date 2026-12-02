@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { CalendarDays, Gauge, Users } from '@lucide/vue'
 
+import WeekBadge from '@/components/ui/WeekBadge.vue'
 import { usePages } from '@/composables/usePages'
 import { formatWhen } from '@/i18n/format'
 import { useScheduleStore } from '@/stores/schedule'
@@ -71,11 +72,7 @@ const stats = computed(() => {
         </span>
         {{ statusText }}
       </span>
-      <span
-        class="inline-flex items-center rounded-full bg-brand-600/10 px-3 py-1 text-xs font-semibold text-brand-700 ring-1 ring-brand-600/15 dark:bg-brand-400/10 dark:text-brand-300 dark:ring-brand-400/20"
-      >
-        {{ t('common.week', { week: config.weekLabel }) }}
-      </span>
+      <WeekBadge :week="config.weekLabel" />
     </div>
     <div v-else class="flex gap-2" aria-hidden="true">
       <div class="h-6 w-36 animate-pulse rounded-full bg-zinc-200/80 dark:bg-white/10" />

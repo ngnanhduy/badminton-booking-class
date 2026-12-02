@@ -1,4 +1,4 @@
-import { appConfig } from '@/config/app'
+import { appConfig, DEMO_MODE } from '@/config/app'
 import type {
   ApiErrorBody,
   BookingPayload,
@@ -35,6 +35,14 @@ export interface BookingApi {
   listMembers(week?: string): Promise<MemberList>
   /** Marks the student present for the session they booked today (during class time). */
   checkIn(contact: string): Promise<CheckInResult>
+}
+
+/** "?a=1&b=2" from the values that are set, or "". */
+export function query(params: Record<string, string | undefined>) {
+  const search = new URLSearchParams()
+  for (const [key, value] of Object.entries(params)) if (value) search.set(key, value)
+  const text = search.toString()
+  return text ? `?${text}` : ''
 }
 
 /** JSON request to the backend. The session cookie is sent automatically (same origin). */
@@ -99,11 +107,10 @@ function createHttpApi(): BookingApi {
     deleteBooking: (contact) =>
       request<DeleteResponse>('/bookings/delete', { method: 'POST', body: { contact } }),
 
-    listMembers: (week) =>
-      request<MemberList>(week ? `/members?week=${encodeURIComponent(week)}` : '/members'),
+    listMembers: (week) => request<MemberList>(`/members${query({ week })}`),
 
     checkIn: (contact) => request<CheckInResult>('/checkin', { method: 'POST', body: { contact } }),
   }
 }
 
-export const api: BookingApi = appConfig.demoMode ? createMockApi() : createHttpApi()
+export const api: BookingApi = DEMO_MODE ? createMockApi() : createHttpApi()

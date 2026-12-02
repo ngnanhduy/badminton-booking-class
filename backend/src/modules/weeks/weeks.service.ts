@@ -1,14 +1,12 @@
 import { randomUUID } from 'node:crypto'
 import { and, desc, eq, inArray, ne, sql } from 'drizzle-orm'
 
-import type { Db } from '../../db/client.js'
+import type { Db, Reader, Tx } from '../../db/client.js'
 import { DEFAULT_WEEK } from '../../db/defaults.js'
 import { attendance, bookings, weeks, type WeekRow } from '../../db/schema.js'
-import { badRequest, conflict, notFound } from '../../lib/errors.js'
-import { keepSlotCapacities } from '../../lib/slots.js'
+import { badRequest, conflict, weekNotFound } from '../../lib/errors.js'
+import { countPlaces, keepSlotCapacities } from '../../lib/slots.js'
 import { audit } from '../audit/audit.service.js'
-
-type Reader = Pick<Db, 'select'>
 
 /** 'upcoming' = switched on, but the opening time hasn't come yet. */
 export type RegistrationStatus = 'open' | 'upcoming' | 'closed'
@@ -26,31 +24,46 @@ export function registrationStatus(
 /** Newest week first: by start date, then by creation. */
 export const newestFirst = [sql`${weeks.startDate} DESC NULLS LAST`, desc(weeks.createdAt)]
 
+/** The week open for registration first (at most one is), then newest first. */
+const currentFirst = [desc(weeks.open), ...newestFirst]
+
 /**
  * The week the public pages show: the one open for registration, or else the most recent
  * week (shown as closed).
  */
 export async function getCurrentWeek(db: Reader): Promise<WeekRow> {
-  const [open] = await db.select().from(weeks).where(eq(weeks.open, true)).limit(1)
-  if (open) return open
-  const [latest] = await db
+  const [week] = await db
     .select()
     .from(weeks)
-    .orderBy(...newestFirst)
+    .orderBy(...currentFirst)
     .limit(1)
-  if (!latest) throw new Error('No week found — run migrations')
-  return latest
+  if (!week) throw new Error('No week found — run migrations')
+  return week
 }
+
+/**
+ * The current week's label as a subquery, to filter on it in the same query instead of
+ * looking the week up first: `eq(bookings.weekLabel, currentWeekLabel(db))`.
+ */
+export const currentWeekLabel = (db: Reader) =>
+  db
+    .select({ label: weeks.label })
+    .from(weeks)
+    .orderBy(...currentFirst)
+    .limit(1)
+
+/** The current week of a list sorted with `newestFirst`: the open one, else the first. */
+export const currentOf = <W extends Pick<WeekRow, 'open'>>(list: readonly W[]): W | undefined =>
+  list.find((w) => w.open) ?? list[0]
 
 export async function getWeekById(db: Reader, id: string): Promise<WeekRow> {
   const [row] = await db.select().from(weeks).where(eq(weeks.id, id))
-  if (!row) throw notFound('WEEK_NOT_FOUND', 'Không tìm thấy tuần học.')
+  if (!row) throw weekNotFound()
   return row
 }
 
-/** A week's settings as admins see them. */
-export interface WeekDto {
-  id: string
+/** A week's settings, as the public schedule and the admin pages show them. */
+export interface WeekSettings {
   weekLabel: string
   startDate: string | null
   rules: string[]
@@ -63,16 +76,17 @@ export interface WeekDto {
   capacity: number | null
   /** Places of the slots that have their own limit, by label (others use `capacity`). */
   slotCapacities: Record<string, number>
+  /** The admin's on/off switch. */
   open: boolean
+  /** Registration window (ISO), or null when unbounded. */
   opensAt: string | null
   closesAt: string | null
+  /** Whether bookings are accepted right now (switch + window). */
   status: RegistrationStatus
-  createdAt: string
 }
 
-export function toWeekDto(w: WeekRow): WeekDto {
+export function toWeekSettings(w: WeekRow): WeekSettings {
   return {
-    id: w.id,
     weekLabel: w.label,
     startDate: w.startDate,
     rules: w.rules,
@@ -86,9 +100,20 @@ export function toWeekDto(w: WeekRow): WeekDto {
     opensAt: w.opensAt?.toISOString() ?? null,
     closesAt: w.closesAt?.toISOString() ?? null,
     status: registrationStatus(w),
-    createdAt: w.createdAt.toISOString(),
   }
 }
+
+/** A week's settings as admins see them. */
+export interface WeekDto extends WeekSettings {
+  id: string
+  createdAt: string
+}
+
+export const toWeekDto = (w: WeekRow): WeekDto => ({
+  id: w.id,
+  ...toWeekSettings(w),
+  createdAt: w.createdAt.toISOString(),
+})
 
 /** A week in the admin history: its settings plus counts (no personal data). */
 export interface WeekSummary extends WeekDto {
@@ -137,12 +162,10 @@ export async function listWeeks(db: Reader): Promise<WeekSummary[]> {
     if (!s) stats.set(b.weekLabel, (s = { bookings: 0, sessions: 0, counts: {} }))
     s.bookings++
     s.sessions += b.sessionCount + (b.makeupSlot ? 1 : 0)
-    for (const slot of [b.slot1, b.slot2, b.slot3, b.makeupSlot]) {
-      if (slot) s.counts[slot] = (s.counts[slot] ?? 0) + 1
-    }
+    countPlaces(s.counts, b)
   }
   const marksByWeek = new Map(marks.map((m) => [m.weekLabel, m]))
-  const currentId = rows.find((w) => w.open)?.id ?? rows[0]?.id
+  const currentId = currentOf(rows)?.id
 
   return rows.map((w) => ({
     ...toWeekDto(w),
@@ -186,8 +209,6 @@ export interface SlotRename {
   from: string
   to: string
 }
-
-type Tx = Parameters<Parameters<Db['transaction']>[0]>[0]
 
 const SLOT_LISTS = ['slots1', 'slots2', 'slots3', 'slotsMakeup'] as const
 type SlotLists = Pick<WeekRow, (typeof SLOT_LISTS)[number]>
@@ -374,7 +395,7 @@ export async function updateWeek(
   try {
     return await db.transaction(async (tx) => {
       const [week] = await tx.select().from(weeks).where(eq(weeks.id, id)).for('update')
-      if (!week) throw notFound('WEEK_NOT_FOUND', 'Không tìm thấy tuần học.')
+      if (!week) throw weekNotFound()
 
       checkWindow(
         changes.opensAt === undefined ? week.opensAt : changes.opensAt,

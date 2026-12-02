@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { computed, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ArrowRight, Flame, Gauge, RefreshCw, Ticket, Users, WifiOff } from '@lucide/vue'
+import { ArrowRight, Flame, Gauge, RefreshCw, Ticket, Users } from '@lucide/vue'
 
 import ScheduleMatrix from '@/components/schedule/ScheduleMatrix.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
 import BaseCard from '@/components/ui/BaseCard.vue'
-import EmptyState from '@/components/ui/EmptyState.vue'
+import ColorLegend, { type LegendItem } from '@/components/ui/ColorLegend.vue'
+import LoadErrorCard from '@/components/ui/LoadErrorCard.vue'
+import WeekBadge from '@/components/ui/WeekBadge.vue'
 import { usePages } from '@/composables/usePages'
 import { formatTime, slotShort } from '@/i18n/format'
 import { useScheduleStore } from '@/stores/schedule'
@@ -72,6 +74,18 @@ const capacityStat = computed(() => {
 })
 
 const updatedAt = computed(() => (schedule.lastUpdated ? formatTime(schedule.lastUpdated) : ''))
+
+/** "Filling up" and "full" only mean something when some slot has a limit. */
+const legend = computed<LegendItem[]>(() => [
+  { label: t('common.available'), swatch: 'bg-brand-400' },
+  ...(schedule.hasLimits
+    ? [
+        { label: t('schedule.fillingLegend'), swatch: 'bg-amber-400' },
+        { label: t('common.full'), swatch: 'bg-rose-400' },
+      ]
+    : []),
+  { label: t('schedule.emptyLegend'), swatch: 'bg-zinc-200 dark:bg-zinc-700' },
+])
 </script>
 
 <template>
@@ -80,12 +94,7 @@ const updatedAt = computed(() => (schedule.lastUpdated ? formatTime(schedule.las
       class="flex animate-fade-in-up flex-col gap-6 sm:flex-row sm:items-end sm:justify-between"
     >
       <div>
-        <span
-          v-if="schedule.config"
-          class="inline-flex items-center rounded-full bg-brand-600/10 px-3 py-1 text-xs font-semibold text-brand-700 ring-1 ring-brand-600/15 dark:bg-brand-400/10 dark:text-brand-300 dark:ring-brand-400/20"
-        >
-          {{ t('common.week', { week: schedule.config.weekLabel }) }}
-        </span>
+        <WeekBadge v-if="schedule.config" :week="schedule.config.weekLabel" />
         <h1
           class="mt-4 text-4xl font-extrabold tracking-tight text-zinc-950 sm:text-5xl dark:text-white"
         >
@@ -110,18 +119,13 @@ const updatedAt = computed(() => (schedule.lastUpdated ? formatTime(schedule.las
       </div>
     </header>
 
-    <BaseCard v-if="schedule.status === 'error'" class="mt-10">
-      <EmptyState
-        :icon="WifiOff"
-        tone="danger"
-        :title="t('common.scheduleLoadFailed')"
-        :description="schedule.error"
-      >
-        <BaseButton :icon="RefreshCw" @click="schedule.load({ force: true })">
-          {{ t('common.retry') }}
-        </BaseButton>
-      </EmptyState>
-    </BaseCard>
+    <LoadErrorCard
+      v-if="schedule.status === 'error'"
+      class="mt-10"
+      :title="t('common.scheduleLoadFailed')"
+      :description="schedule.error"
+      @retry="schedule.load({ force: true })"
+    />
 
     <div v-else-if="!schedule.config" class="mt-10 space-y-6" aria-busy="true">
       <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -192,24 +196,7 @@ const updatedAt = computed(() => (schedule.lastUpdated ? formatTime(schedule.las
         <div
           class="border-t border-zinc-950/5 px-5 py-4 text-xs text-zinc-500 dark:border-white/[0.07] dark:text-zinc-400"
         >
-          <ul class="flex flex-wrap gap-x-4 gap-y-1.5" :aria-label="t('common.legend')">
-            <li class="flex items-center gap-1.5">
-              <span class="size-2.5 rounded-sm bg-brand-400" aria-hidden="true" />
-              {{ t('common.available') }}
-            </li>
-            <li v-if="schedule.hasLimits" class="flex items-center gap-1.5">
-              <span class="size-2.5 rounded-sm bg-amber-400" aria-hidden="true" />
-              {{ t('schedule.fillingLegend') }}
-            </li>
-            <li v-if="schedule.hasLimits" class="flex items-center gap-1.5">
-              <span class="size-2.5 rounded-sm bg-rose-400" aria-hidden="true" />
-              {{ t('common.full') }}
-            </li>
-            <li class="flex items-center gap-1.5">
-              <span class="size-2.5 rounded-sm bg-zinc-200 dark:bg-zinc-700" aria-hidden="true" />
-              {{ t('schedule.emptyLegend') }}
-            </li>
-          </ul>
+          <ColorLegend :items="legend" class="gap-y-1.5" />
         </div>
       </BaseCard>
     </template>

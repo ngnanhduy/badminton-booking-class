@@ -456,9 +456,11 @@ const en: Messages = {
       attendance: 'Best attendance',
     },
     filterLabel: 'Filter by day',
+    timeFilterLabel: 'Filter by time',
     filter: {
       all: 'All',
       notBooked: 'Not booked',
+      anyTime: 'Any time',
     },
     weekPicker: 'Choose a week',
     olderWeek: 'Previous week',

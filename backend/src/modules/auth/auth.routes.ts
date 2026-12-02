@@ -1,7 +1,6 @@
 import type { FastifyPluginAsync } from 'fastify'
-import { z } from 'zod'
 
-import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from '../../lib/password.js'
+import { RATE_LIMITS } from '../../lib/rate-limits.js'
 import {
   clearSessionCookie,
   currentUser,
@@ -9,25 +8,8 @@ import {
   sessionCookieName,
   sessionCookieOptions,
 } from './auth.guard.js'
+import { ChangePasswordBody, LoginBody } from './auth.schemas.js'
 import { authenticate, changePassword, createSession, deleteSession } from './auth.service.js'
-
-export const NewPassword = z
-  .string()
-  .min(PASSWORD_MIN_LENGTH, `Mật khẩu cần ít nhất ${PASSWORD_MIN_LENGTH} ký tự.`)
-  .max(PASSWORD_MAX_LENGTH)
-
-const LoginBody = z.object({
-  email: z.string().trim().max(254),
-  password: z.string().min(1).max(PASSWORD_MAX_LENGTH),
-})
-
-const ChangePasswordBody = z.object({
-  currentPassword: z.string().min(1).max(PASSWORD_MAX_LENGTH),
-  newPassword: NewPassword,
-})
-
-/** Slows down password guessing per IP (accounts also lock after repeated failures). */
-const LOGIN_RATE_LIMIT = { rateLimit: { max: 10, timeWindow: '15 minutes' } }
 
 export const authRoutes: FastifyPluginAsync = async (app) => {
   const { config } = app.deps
@@ -46,7 +28,7 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
     return { user: user && publicUser(user) }
   })
 
-  app.post('/auth/login', { config: LOGIN_RATE_LIMIT }, async (request, reply) => {
+  app.post('/auth/login', { config: RATE_LIMITS.login }, async (request, reply) => {
     const { email, password } = LoginBody.parse(request.body)
     const user = await authenticate(app.deps, email, password)
     const session = await createSession(app.deps, user.id)
@@ -62,7 +44,7 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
   })
 
   /** Changes your own password; other devices are signed out. */
-  app.post('/auth/password', { config: LOGIN_RATE_LIMIT }, async (request) => {
+  app.post('/auth/password', { config: RATE_LIMITS.login }, async (request) => {
     const user = await requireUser(request)
     const body = ChangePasswordBody.parse(request.body)
     await changePassword(app.deps, user, body.currentPassword, body.newPassword)

@@ -2,7 +2,7 @@ import { and, eq } from 'drizzle-orm'
 
 import { attendance, bookings, weeks, type BookingRow } from '../../db/schema.js'
 import { conflict, notFound } from '../../lib/errors.js'
-import { slotDate, slotTime } from '../../lib/slots.js'
+import { bookedSlotsOf, slotDate, slotTime } from '../../lib/slots.js'
 import { clockTime, daysBetween, localTime, startDateFromLabel } from '../../lib/time.js'
 import type { AppDeps } from '../../types.js'
 import { audit } from '../audit/audit.service.js'
@@ -48,9 +48,7 @@ export async function selfCheckIn(deps: AppDeps, rawContact: string, now = new D
     if (!start) continue
     const offset = daysBetween(start, today.date)
     if (offset < 0 || offset > 6) continue
-    const booked = [booking.slot1, booking.slot2, booking.slot3].slice(0, booking.sessionCount)
-    if (booking.makeupSlot) booked.push(booking.makeupSlot)
-    for (const slot of booked) {
+    for (const slot of bookedSlotsOf(booking)) {
       if (!slot || slotDate(start, slot) !== today.date) continue
       const time = slotTime(slot)
       if (time) sessions.push({ booking, slot, ...time })

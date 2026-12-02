@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { ApiError, errorMessage } from '@/services/errors'
 import { dayName, timeRange } from '../format'
-import { currentLocale, setLocale } from '../index'
+import { currentLocale, restoreLocale, setLocale, t } from '../index'
 import en from '../locales/en'
 import vi from '../locales/vi'
 import { parseSlot } from '@/utils/slots'
@@ -19,20 +19,28 @@ describe('i18n', () => {
     expect(keys(en).sort()).toEqual(keys(vi).sort())
   })
 
-  it('defaults to Vietnamese and remembers the choice', () => {
+  it('defaults to Vietnamese and remembers the choice', async () => {
     expect(currentLocale()).toBe('vi')
-    setLocale('en')
+    await setLocale('en')
     expect(currentLocale()).toBe('en')
     expect(document.documentElement.lang).toBe('en')
     expect(localStorage.getItem('badminton:locale')).toBe('en')
   })
 
-  it('translates API errors by code, with parameters', () => {
+  it('restores a language chosen on an earlier visit, loading its texts first', async () => {
+    localStorage.setItem('badminton:locale', 'en')
+    await restoreLocale()
+    expect(currentLocale()).toBe('en')
+    expect(t('language.targetShort')).toBe(en.language.targetShort)
+    expect(document.documentElement.lang).toBe('en')
+  })
+
+  it('translates API errors by code, with parameters', async () => {
     const error = new ApiError('Ca "Thứ 2 18h - 20h" đã đủ người…', 409, 'SLOT_FULL', {
       slot: 'Thứ 2 18h - 20h',
     })
     expect(errorMessage(error)).toBe('Ca "Thứ 2 18h - 20h" đã đủ người, vui lòng chọn ca khác.')
-    setLocale('en')
+    await setLocale('en')
     expect(errorMessage(error)).toBe('"Thứ 2 18h - 20h" is full, please choose another slot.')
     expect(errorMessage(new ApiError('x', 0, 'NETWORK'))).toContain("Can't reach the server")
   })
@@ -41,14 +49,14 @@ describe('i18n', () => {
     expect(errorMessage(new ApiError('Lỗi lạ', 418, 'TEAPOT'))).toBe('Lỗi lạ')
   })
 
-  it('shows Vietnamese slot labels in the current language', () => {
+  it('shows Vietnamese slot labels in the current language', async () => {
     const slot = parseSlot('Chủ nhật 9h30 - 11h')
     expect([dayName(slot), dayName(slot, 'short'), timeRange(slot)]).toEqual([
       'Chủ nhật',
       'CN',
       '9h30 – 11h',
     ])
-    setLocale('en')
+    await setLocale('en')
     expect([dayName(slot), dayName(slot, 'short'), timeRange(slot)]).toEqual([
       'Sunday',
       'Sun',
@@ -56,8 +64,8 @@ describe('i18n', () => {
     ])
   })
 
-  it('validates in the current language', () => {
-    setLocale('en')
+  it('validates in the current language', async () => {
+    await setLocale('en')
     const errors = validateBooking(
       { zaloName: '', contact: '', count: 1, slots: [''] },
       { slots1: [], slots2: [] },

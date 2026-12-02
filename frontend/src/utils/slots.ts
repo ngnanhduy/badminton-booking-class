@@ -23,12 +23,29 @@ export function periodOf(startHour: number): DayPeriod {
   return 'evening'
 }
 
+/** Parsed labels by label. A week has a few dozen, which the views parse over and over. */
+const parsedSlots = new Map<string, Slot>()
+/** Bound for the cache (admins typing free-text labels create new ones). */
+const MAX_PARSED_SLOTS = 500
+
 /**
  * Parses a slot label such as "Thứ 2 18h - 20h" or "Chủ nhật 10h - 12h" (labels are written
  * in Vietnamese by the admin). Unknown formats are kept intact (day "Khác", index 7) so admins
  * can use free text. Translate for display with dayName()/timeRange() from i18n/format.ts.
+ *
+ * Results are cached and frozen: the same label always gives the same (read-only) object.
  */
 export function parseSlot(label: string): Slot {
+  let slot = parsedSlots.get(label)
+  if (!slot) {
+    slot = Object.freeze(parseSlotLabel(label))
+    if (parsedSlots.size >= MAX_PARSED_SLOTS) parsedSlots.clear()
+    parsedSlots.set(label, slot)
+  }
+  return slot
+}
+
+function parseSlotLabel(label: string): Slot {
   const value = label.trim()
   const dayMatch = value.match(DAY_PATTERN)
 

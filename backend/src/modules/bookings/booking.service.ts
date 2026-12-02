@@ -1,16 +1,17 @@
 import { randomUUID } from 'node:crypto'
-import { and, eq, lt, ne, notInArray } from 'drizzle-orm'
+import { and, desc, eq, lt, ne, notInArray, or } from 'drizzle-orm'
 
+import type { Reader } from '../../db/client.js'
 import { attendance, bookings, weeks, type BookingRow } from '../../db/schema.js'
 import { normalizeContact, normalizeName } from '../../lib/contact.js'
 import { blindIndex, decrypt, encrypt, type Keyring } from '../../lib/crypto.js'
 import { badRequest, conflict, notFound } from '../../lib/errors.js'
-import { dayLabel, findSameDay, slotCapacity, slotDate } from '../../lib/slots.js'
+import { dayLabel, findSameDay, sessionSlotsOf, slotCapacity, slotDate } from '../../lib/slots.js'
 import { localTime, startDateFromLabel } from '../../lib/time.js'
 import type { AppDeps } from '../../types.js'
 import { audit, type AuditActor } from '../audit/audit.service.js'
 import { countSlots } from '../schedule/schedule.service.js'
-import { getCurrentWeek, newestFirst, registrationStatus } from '../weeks/weeks.service.js'
+import { currentWeekLabel, getCurrentWeek, newestFirst, registrationStatus } from '../weeks/weeks.service.js'
 import type { SubmitBookingInput } from './booking.schemas.js'
 
 /** Decrypted view of a booking. Only ever returned to the verified student or an admin. */
@@ -46,14 +47,16 @@ export function contactIndex(keyring: Keyring, raw: string) {
   return blindIndex(keyring, 'contact', requireContact(raw).value)
 }
 
+/** Filters bookings to the week the public pages show, inside the same query. */
+const inCurrentWeek = (db: Reader) => eq(bookings.weekLabel, currentWeekLabel(db))
+
 export function decryptBooking(keyring: Keyring, row: BookingRow): BookingView {
-  const count = row.sessionCount as 1 | 2 | 3
   return {
     id: row.id,
     weekLabel: row.weekLabel,
     zaloName: decrypt(keyring, row.nameEnc, aad(row.id, 'name')),
-    count,
-    slots: [row.slot1, row.slot2, row.slot3].slice(0, count).map((s) => s ?? ''),
+    count: row.sessionCount as 1 | 2 | 3,
+    slots: sessionSlotsOf(row),
     makeupSlot: row.makeupSlot ?? '',
     makeup: row.makeupEnc ? decrypt(keyring, row.makeupEnc, aad(row.id, 'makeup')) : '',
     consentVersion: row.consentVersion,
@@ -69,7 +72,7 @@ export function decryptName(keyring: Keyring, row: Pick<BookingRow, 'id' | 'name
 }
 
 /** Decrypts the contact column — admin use only. */
-export function decryptContact(keyring: Keyring, row: BookingRow) {
+export function decryptContact(keyring: Keyring, row: Pick<BookingRow, 'id' | 'contactEnc'>) {
   return decrypt(keyring, row.contactEnc, aad(row.id, 'contact'))
 }
 
@@ -86,19 +89,27 @@ export async function submitBooking(deps: AppDeps, input: SubmitBookingInput) {
   return db.transaction(async (tx) => {
     const [week] = await tx.select().from(weeks).where(eq(weeks.open, true)).for('update')
     if (!week) throw conflict('BOOKING_CLOSED', 'Đăng ký tuần này đã đóng.')
-    const s = { ...week, weekLabel: week.label }
-    const status = registrationStatus(s)
+    const weekLabel = week.label
+    const status = registrationStatus(week)
     if (status === 'upcoming') {
       throw conflict('BOOKING_NOT_OPEN', 'Đăng ký tuần này chưa mở.', {
-        opensAt: s.opensAt!.toISOString(),
+        opensAt: week.opensAt!.toISOString(),
       })
     }
     if (status === 'closed') throw conflict('BOOKING_CLOSED', 'Đăng ký tuần này đã đóng.')
 
-    const [existing] = await tx
+    // One query for both: this contact's booking, and bookings under the same Zalo name.
+    const matches = await tx
       .select()
       .from(bookings)
-      .where(and(eq(bookings.weekLabel, s.weekLabel), eq(bookings.contactHash, contactHash)))
+      .where(
+        and(
+          eq(bookings.weekLabel, weekLabel),
+          or(eq(bookings.contactHash, contactHash), eq(bookings.nameHash, nameHash)),
+        ),
+      )
+    const existing = matches.find((b) => b.contactHash === contactHash)
+    const nameTaken = matches.some((b) => b.nameHash === nameHash && b.contactHash !== contactHash)
     // When a booking is changed, the sessions left as they were keep their slot as-is, so a
     // student can change one session without having to re-pick the others: even if the admin
     // has since stopped offering that slot for the session, it is full, or its day is over.
@@ -112,7 +123,7 @@ export async function submitBooking(deps: AppDeps, input: SubmitBookingInput) {
       if (!slot) {
         throw badRequest('SLOT_REQUIRED', `Vui lòng chọn ca cho Buổi ${i + 1}.`, { session: i + 1 })
       }
-      const allowed = [s.slots1, s.slots2, s.slots3][i]!
+      const allowed = [week.slots1, week.slots2, week.slots3][i]!
       if (!allowed.includes(slot) && slot !== savedSessions[i]) {
         throw badRequest('SLOT_INVALID', `Ca "${slot}" không hợp lệ.`, { slot })
       }
@@ -120,7 +131,7 @@ export async function submitBooking(deps: AppDeps, input: SubmitBookingInput) {
     // An optional make-up class: one more slot from the week's make-up list, under the same
     // rules as a session (its own slot and day, not over, not full).
     const makeupSlot = input.makeupSlot || null
-    if (makeupSlot && !s.slotsMakeup.includes(makeupSlot) && makeupSlot !== existing?.makeupSlot) {
+    if (makeupSlot && !week.slotsMakeup.includes(makeupSlot) && makeupSlot !== existing?.makeupSlot) {
       throw badRequest('MAKEUP_SLOT_INVALID', `Ca học bù "${makeupSlot}" không hợp lệ.`, { slot: makeupSlot })
     }
     const booked = makeupSlot ? [...slots, makeupSlot] : slots
@@ -151,17 +162,6 @@ export async function submitBooking(deps: AppDeps, input: SubmitBookingInput) {
       }
     }
 
-    const [nameTaken] = await tx
-      .select({ id: bookings.id })
-      .from(bookings)
-      .where(
-        and(
-          eq(bookings.weekLabel, s.weekLabel),
-          eq(bookings.nameHash, nameHash),
-          ne(bookings.contactHash, contactHash),
-        ),
-      )
-      .limit(1)
     if (nameTaken) {
       throw conflict(
         'NAME_TAKEN',
@@ -176,10 +176,10 @@ export async function submitBooking(deps: AppDeps, input: SubmitBookingInput) {
     // over capacity (e.g. the admin lowered it).
     const limited = booked
       .filter((slot) => !held.includes(slot))
-      .map((slot) => ({ slot, places: slotCapacity(s, slot) }))
+      .map((slot) => ({ slot, places: slotCapacity(week, slot) }))
       .filter((l): l is { slot: string; places: number } => l.places !== null)
     if (limited.length) {
-      const { counts } = await countSlots(tx, s.weekLabel, existing?.id)
+      const { counts } = await countSlots(tx, weekLabel, existing?.id)
       const full = limited.find(({ slot, places }) => (counts[slot] ?? 0) >= places)
       if (full) {
         throw conflict('SLOT_FULL', `Ca "${full.slot}" đã đủ người, vui lòng chọn ca khác.`, {
@@ -191,7 +191,7 @@ export async function submitBooking(deps: AppDeps, input: SubmitBookingInput) {
     const id = existing?.id ?? randomUUID()
     const now = new Date()
     const values = {
-      weekLabel: s.weekLabel,
+      weekLabel,
       nameEnc: encrypt(keyring, input.zaloName, aad(id, 'name')),
       nameHash,
       contactEnc: encrypt(keyring, contact.value, aad(id, 'contact')),
@@ -219,7 +219,7 @@ export async function submitBooking(deps: AppDeps, input: SubmitBookingInput) {
       actor: 'student',
       action: existing ? 'booking.update' : 'booking.create',
       bookingId: id,
-      weekLabel: s.weekLabel,
+      weekLabel,
       detail: { sessionCount: input.count, makeup: !!makeupSlot, contactKind: contact.kind },
     })
 
@@ -227,17 +227,19 @@ export async function submitBooking(deps: AppDeps, input: SubmitBookingInput) {
   })
 }
 
+/** The error for a contact without a booking in the current week (looked up only then). */
+const noBookingThisWeek = async (db: Reader) => bookingNotFound((await getCurrentWeek(db)).label)
+
 /** Finds this week's booking for a contact (student access right). */
 export async function lookupBooking(deps: AppDeps, rawContact: string) {
   const { db, keyring } = deps
   const hash = contactIndex(keyring, rawContact)
-  const weekLabel = (await getCurrentWeek(db)).label
   const [row] = await db
     .select()
     .from(bookings)
-    .where(and(eq(bookings.weekLabel, weekLabel), eq(bookings.contactHash, hash)))
-  if (!row) throw bookingNotFound(weekLabel)
-  await audit(db, { actor: 'student', action: 'booking.access', bookingId: row.id, weekLabel })
+    .where(and(inCurrentWeek(db), eq(bookings.contactHash, hash)))
+  if (!row) throw await noBookingThisWeek(db)
+  await audit(db, { actor: 'student', action: 'booking.access', bookingId: row.id, weekLabel: row.weekLabel })
   const view = decryptBooking(keyring, row)
   return {
     zaloName: view.zaloName,
@@ -272,36 +274,39 @@ export async function bookingHistory(
 ): Promise<{ history: PastSchedule[]; bookedThisWeek: boolean }> {
   const { db, keyring } = deps
   const hash = contactIndex(keyring, rawContact)
-  const current = (await getCurrentWeek(db)).label
-  const [thisWeek] = await db
-    .select({ id: bookings.id })
-    .from(bookings)
-    .where(and(eq(bookings.contactHash, hash), eq(bookings.weekLabel, current)))
-    .limit(1)
-  const rows = await db
-    .select({
-      weekLabel: bookings.weekLabel,
-      count: bookings.sessionCount,
-      slot1: bookings.slot1,
-      slot2: bookings.slot2,
-      slot3: bookings.slot3,
-    })
-    .from(bookings)
-    .innerJoin(weeks, eq(weeks.label, bookings.weekLabel))
-    .where(and(eq(bookings.contactHash, hash), ne(bookings.weekLabel, current)))
-    .orderBy(...newestFirst)
-    .limit(HISTORY_SCAN)
+  const current = currentWeekLabel(db)
+  // Both filter on the current week in SQL, so they run at once.
+  const [[thisWeek], rows] = await Promise.all([
+    db
+      .select({ id: bookings.id })
+      .from(bookings)
+      .where(and(eq(bookings.contactHash, hash), eq(bookings.weekLabel, current)))
+      .limit(1),
+    db
+      .select({
+        weekLabel: bookings.weekLabel,
+        sessionCount: bookings.sessionCount,
+        slot1: bookings.slot1,
+        slot2: bookings.slot2,
+        slot3: bookings.slot3,
+        makeupSlot: bookings.makeupSlot,
+      })
+      .from(bookings)
+      .innerJoin(weeks, eq(weeks.label, bookings.weekLabel))
+      .where(and(eq(bookings.contactHash, hash), ne(bookings.weekLabel, current)))
+      .orderBy(...newestFirst)
+      .limit(HISTORY_SCAN),
+  ])
 
   const seen = new Set<string>()
   const history: PastSchedule[] = []
   for (const row of rows) {
-    const count = row.count as 1 | 2 | 3
-    const slots = [row.slot1, row.slot2, row.slot3].slice(0, count).map((s) => s ?? '')
+    const slots = sessionSlotsOf(row)
     // The same times in another order are the same schedule.
     const key = [...slots].sort().join('\n')
     if (seen.has(key)) continue
     seen.add(key)
-    history.push({ weekLabel: row.weekLabel, count, slots })
+    history.push({ weekLabel: row.weekLabel, count: row.sessionCount as 1 | 2 | 3, slots })
     if (history.length === HISTORY_MAX) break
   }
 
@@ -315,15 +320,46 @@ export async function bookingHistory(
 export async function deleteBookingByContact(deps: AppDeps, rawContact: string) {
   const { db, keyring } = deps
   const hash = contactIndex(keyring, rawContact)
-  const weekLabel = (await getCurrentWeek(db)).label
-  const deleted = await db
+  const [deleted] = await db
     .delete(bookings)
-    .where(and(eq(bookings.weekLabel, weekLabel), eq(bookings.contactHash, hash)))
-    .returning({ id: bookings.id })
-  if (!deleted.length) throw bookingNotFound(weekLabel)
-  for (const { id } of deleted) {
-    await audit(db, { actor: 'student', action: 'booking.delete', bookingId: id, weekLabel })
-  }
+    .where(and(inCurrentWeek(db), eq(bookings.contactHash, hash)))
+    .returning({ id: bookings.id, weekLabel: bookings.weekLabel })
+  if (!deleted) throw await noBookingThisWeek(db)
+  // One booking per contact and week (unique index), so at most one row is deleted.
+  await audit(db, { actor: 'student', action: 'booking.delete', bookingId: deleted.id, weekLabel: deleted.weekLabel })
+}
+
+/** Decrypted bookings of a week, newest first (admin use; the caller audits the access). */
+export async function listBookings(
+  deps: AppDeps,
+  weekLabel: string,
+  { withContact = false }: { withContact?: boolean } = {},
+): Promise<(BookingView & { contact?: string })[]> {
+  const rows = await deps.db
+    .select()
+    .from(bookings)
+    .where(eq(bookings.weekLabel, weekLabel))
+    .orderBy(desc(bookings.createdAt))
+  return rows.map((row) => ({
+    ...decryptBooking(deps.keyring, row),
+    ...(withContact && { contact: decryptContact(deps.keyring, row) }),
+  }))
+}
+
+/** Deletes one booking and its personal data (admin action). */
+export async function deleteBookingById(deps: AppDeps, id: string, by: { actorId: string }) {
+  const [deleted] = await deps.db
+    .delete(bookings)
+    .where(eq(bookings.id, id))
+    .returning({ weekLabel: bookings.weekLabel })
+  if (!deleted) throw notFound('BOOKING_NOT_FOUND', 'Không tìm thấy đăng ký.')
+  await audit(deps.db, {
+    actor: 'admin',
+    actorId: by.actorId,
+    action: 'booking.delete',
+    bookingId: id,
+    weekLabel: deleted.weekLabel,
+  })
 }
 
 /** Deletes bookings not updated within the retention period (storage limitation). */
