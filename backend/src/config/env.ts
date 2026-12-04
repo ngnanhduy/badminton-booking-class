@@ -51,7 +51,7 @@ const EnvSchema = z.object({
     .refine((v) => !v || v.length >= 32, 'ADMIN_TOKEN must be at least 32 characters'),
   RETENTION_DAYS: z.coerce.number().int().min(1).max(3650).default(180),
   PRIVACY_POLICY_VERSION: z.string().min(1).default('2026-11-12'),
-  CONTROLLER_NAME: z.string().default('Lớp Cầu Lông'),
+  CONTROLLER_NAME: z.string().default('Giao Lưu Cầu Lông'),
   CONTROLLER_CONTACT: z.string().default(''),
   /** Time zone the class runs in: slot times ("18h - 20h") and week dates are read in it. */
   CLASS_TIMEZONE: z

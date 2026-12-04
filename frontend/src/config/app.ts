@@ -20,7 +20,7 @@ export const appConfig = {
   apiUrl: (env.VITE_API_URL?.trim() || '/api/v1').replace(/\/+$/, ''),
   /** Demo mode: in-memory mock API with sample data, no backend needed. */
   demoMode: DEMO_MODE,
-  /** Club name; empty = the translated default ("Lớp Cầu Lông" / "Badminton Class"). */
+  /** Club name; empty = the translated default ("Giao Lưu Cầu Lông" / "Badminton Class"). */
   clubName: env.VITE_CLUB_NAME?.trim() ?? '',
   requestTimeoutMs: 20_000,
   storageKeys: {

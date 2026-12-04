@@ -4,7 +4,7 @@
  */
 const vi = {
   app: {
-    clubName: 'Lớp Cầu Lông',
+    clubName: 'Giao Lưu Cầu Lông',
     tagline: 'Đăng ký lịch tập',
     demo: 'Demo',
     home: '{club} – trang chủ',

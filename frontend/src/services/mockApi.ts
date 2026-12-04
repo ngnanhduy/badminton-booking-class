@@ -111,7 +111,7 @@ export function createDemoConfig(): ScheduleConfig {
     privacy: {
       policyVersion: '2026-11-12',
       retentionDays: 180,
-      controllerName: 'Lớp Cầu Lông',
+      controllerName: 'Giao Lưu Cầu Lông',
       controllerContact: '',
     },
   }
