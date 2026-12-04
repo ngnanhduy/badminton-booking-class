@@ -79,7 +79,7 @@ UI-only work, with no backend: set `VITE_DEMO=true` in `frontend/.env.local`.
 | Who | Gets |
 | --- | --- |
 | Students (no account) | Book, look up, change or delete their own booking; check in to today's class at `/diem-danh` |
-| **Admin** (`admin`) | Admin page `/quan-tri`: bookings of any week with contacts, CSV export, deleting bookings, attendance, weeks (create, open/close registration, history), per-week settings (slots, places per slot with a default, opening time), admin accounts (add, reset password, delete). On the members page `/hoc-vien`: **Hiện SĐT / email** shows each student's phone or email (each view is audited) |
+| **Admin** (`admin`) | Admin page `/quan-tri`: bookings of any week with contacts, CSV export, deleting bookings, attendance, weeks (create, open/close registration, history), per-week settings (slots, places per slot with a default, opening time), a lesson for each slot of a week (**Bài học** tab), admin accounts (add, reset password, delete). On the members page `/hoc-vien`: **Hiện SĐT / email** shows each student's phone or email (each view is audited) |
 
 Permissions are checked by the API on every request; the Vue route guards only decide what to
 show. To protect a new admin-only API route, call `requireRole(request, ['admin'])` (or register

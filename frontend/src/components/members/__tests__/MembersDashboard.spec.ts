@@ -5,6 +5,7 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 
 import { ApiError } from '@/services/errors'
 import { useAuthStore } from '@/stores/auth'
+import type { MemberAbsences } from '@/types/admin'
 import type { MemberList } from '@/types/booking'
 import MembersDashboard from '../MembersDashboard.vue'
 
@@ -42,13 +43,16 @@ const list = (withContact: boolean): MemberList => ({
 const server = vi.hoisted(() => ({
   publicList: vi.fn<(week?: string) => Promise<MemberList>>(),
   adminList: vi.fn<(week?: string) => Promise<MemberList>>(),
+  absences: vi.fn<() => Promise<{ members: MemberAbsences[] }>>(),
 }))
 
 vi.mock('@/services/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/services/api')>()),
   api: { listMembers: server.publicList },
 }))
-vi.mock('@/services/admin', () => ({ adminApi: { listMembers: server.adminList } }))
+vi.mock('@/services/admin', () => ({
+  adminApi: { listMembers: server.adminList, listMemberAbsences: server.absences },
+}))
 
 let pinia: Pinia
 
@@ -57,6 +61,7 @@ beforeEach(() => {
   setActivePinia(pinia)
   server.publicList.mockReset().mockImplementation(async () => list(false))
   server.adminList.mockReset().mockImplementation(async () => list(true))
+  server.absences.mockReset().mockImplementation(async () => ({ members: [] }))
 })
 
 function signIn() {
@@ -66,12 +71,12 @@ function signIn() {
   return auth
 }
 
-async function mountDashboard() {
+async function mountDashboard(path = '/hoc-vien') {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [{ path: '/hoc-vien', name: 'members', component: { render: () => null } }],
   })
-  await router.push('/hoc-vien')
+  await router.push(path)
   await router.isReady()
   const wrapper = mount(MembersDashboard, { global: { plugins: [router, pinia] } })
   await flushPromises()
@@ -265,5 +270,116 @@ describe('MembersDashboard phone / email (admins only)', () => {
     expect(wrapper.text()).not.toContain(PHONE)
     expect(wrapper.text()).toContain('Vui lòng đăng nhập để tiếp tục.')
     expect(contactsButton(wrapper)!.text()).toBe('Hiện SĐT / email')
+  })
+})
+
+describe('MembersDashboard absences tab', () => {
+  const student = (zaloName: string, attended: number, absent: number) => ({
+    ...list(false).members[0]!,
+    zaloName,
+    attended,
+    absent,
+  })
+  beforeEach(() => {
+    server.publicList.mockImplementation(async () => ({
+      ...list(false),
+      members: [
+        student('Minh Anh', 5, 0),
+        student('Lan', 3, 2),
+        student('Hoa', 1, 4),
+        student('Tú', 2, 3),
+      ],
+    }))
+  })
+
+  const absencesTab = (wrapper: Awaited<ReturnType<typeof mountDashboard>>) =>
+    wrapper.findAll('[role="tab"]').find((b) => b.text().startsWith('Vắng mặt'))!
+  const rows = (wrapper: Awaited<ReturnType<typeof mountDashboard>>) =>
+    wrapper.findAll('li').map((li) => ({
+      name: li.find('p.font-semibold').text(),
+      text: li.text(),
+      highlighted: li.classes().includes('bg-rose-50/80'),
+    }))
+
+  it('lists absent students, most absences first, highlighting those absent more than 3 times', async () => {
+    const wrapper = await mountDashboard()
+
+    // Counted from the week tab too.
+    const tab = absencesTab(wrapper)
+    expect(tab.attributes('aria-selected')).toBe('false')
+    expect(tab.text()).toContain('1 học viên vắng hơn 3 buổi')
+    await tab.trigger('click')
+    await flushPromises()
+    expect(wrapper.vm.$route.query.tab).toBe('vang-mat')
+    expect(absencesTab(wrapper).attributes('aria-selected')).toBe('true')
+
+    // Minh Anh never missed a session; 3 absences is not more than 3.
+    expect(rows(wrapper)).toEqual([
+      expect.objectContaining({ name: 'Hoa', highlighted: true }),
+      expect.objectContaining({ name: 'Tú', highlighted: false }),
+      expect.objectContaining({ name: 'Lan', highlighted: false }),
+    ])
+    expect(rows(wrapper)[0]!.text).toMatch(/4 buổi vắng\s+\(vắng hơn 3 buổi\)/)
+    expect(rows(wrapper)[1]!.text).not.toContain('vắng hơn')
+
+    // Visitors only get the totals: no admin call, no dates.
+    expect(server.absences).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('không hiện vắng ngày nào')
+    // The week's roster is not shown on this tab.
+    expect(wrapper.find('[aria-label="Lọc theo ngày tập"]').exists()).toBe(false)
+
+    await wrapper.get('input[type="search"]').setValue('lan')
+    expect(rows(wrapper).map((r) => r.name)).toEqual(['Lan'])
+  })
+
+  it('says so when nobody was absent', async () => {
+    server.publicList.mockImplementation(async () => list(false))
+    const wrapper = await mountDashboard('/hoc-vien?tab=vang-mat')
+
+    expect(wrapper.findAll('li')).toHaveLength(0)
+    expect(wrapper.text()).toContain('Chưa có ai vắng')
+    expect(absencesTab(wrapper).text()).toBe('Vắng mặt')
+  })
+
+  it('shows admins the date of each missed session, and forgets them on sign-out', async () => {
+    const auth = signIn()
+    server.absences.mockImplementation(async () => ({
+      members: [
+        {
+          zaloName: 'Hoa',
+          firstBookedAt: '2026-11-16T00:00:00Z',
+          absences: [
+            { weekLabel: '16/11 - 22/11', slot: 'Thứ 4 18h - 20h' },
+            { weekLabel: '16/11 - 22/11', slot: 'Thứ 2 18h - 20h' },
+          ],
+        },
+      ],
+    }))
+    const wrapper = await mountDashboard('/hoc-vien?tab=vang-mat')
+
+    expect(server.absences).toHaveBeenCalledTimes(1)
+    const hoa = wrapper.findAll('li')[0]!
+    expect(hoa.text()).toContain('T4 18/11 · 18h')
+    expect(hoa.text()).toContain('T2 16/11 · 18h')
+    expect(hoa.find('[title="Vắng T4 · 18h – 20h, tuần 16/11 - 22/11"]').text()).toBe(
+      'T4 18/11 · 18h',
+    )
+    expect(wrapper.text()).toContain('Chỉ quản trị viên thấy ngày vắng')
+
+    auth.user = null
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('T4 18/11')
+    expect(wrapper.text()).toContain('4 buổi vắng')
+  })
+
+  it('still shows the totals when the dates fail to load', async () => {
+    signIn()
+    server.absences.mockRejectedValue(
+      new ApiError('Vui lòng đăng nhập để tiếp tục.', 401, 'UNAUTHORIZED'),
+    )
+    const wrapper = await mountDashboard('/hoc-vien?tab=vang-mat')
+
+    expect(wrapper.text()).toContain('Vui lòng đăng nhập để tiếp tục.')
+    expect(rows(wrapper).map((r) => r.name)).toEqual(['Hoa', 'Tú', 'Lan'])
   })
 })

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { setLocale } from '@/i18n'
 import type { Member } from '@/types/booking'
-import { membersFileName, membersSheet } from '../members'
+import { matchesSearch, membersFileName, membersSheet, oftenAbsent } from '../members'
 
 const member = (zaloName: string, over: Partial<Member> = {}): Member => ({
   zaloName,
@@ -19,6 +19,25 @@ const member = (zaloName: string, over: Partial<Member> = {}): Member => ({
 
 const week = { weekLabel: '16/11 - 22/11', startDate: '2026-11-16' }
 const byName = (a: Member, b: Member) => a.zaloName.localeCompare(b.zaloName, 'vi')
+
+describe('oftenAbsent', () => {
+  it('flags students absent from more than 3 sessions, over every week kept', () => {
+    expect(oftenAbsent(member('A', { absent: 0 }))).toBe(false)
+    expect(oftenAbsent(member('A', { absent: 3 }))).toBe(false)
+    expect(oftenAbsent(member('A', { absent: 4 }))).toBe(true)
+  })
+})
+
+describe('matchesSearch', () => {
+  it('finds students by name, or by phone/email typed with spaces when shown', () => {
+    const lan = member('Lan Phạm', { contact: '0912345678' })
+    expect(matchesSearch(lan, '')).toBe(true)
+    expect(matchesSearch(lan, 'phạm')).toBe(true)
+    expect(matchesSearch(lan, '0912 345')).toBe(true)
+    expect(matchesSearch(lan, 'hoa')).toBe(false)
+    expect(matchesSearch(member('Lan'), '0912')).toBe(false)
+  })
+})
 
 describe('membersSheet', () => {
   const members = [

@@ -48,6 +48,11 @@ export interface Week {
   capacity: number | null
   /** Places of the slots that have their own limit, by label (others use `capacity`). */
   slotCapacities: Record<string, number>
+  /**
+   * What each class teaches, by slot label (slots without a lesson are left out). Admins only;
+   * missing from servers older than the lessons tab.
+   */
+  slotLessons?: Record<string, string>
   /** Registration switch. Only one week can be open at a time. */
   open: boolean
   opensAt: string | null
@@ -88,6 +93,7 @@ export type WeekInput = Partial<
     | 'slotsMakeup'
     | 'capacity'
     | 'slotCapacities'
+    | 'slotLessons'
     | 'open'
     | 'opensAt'
     | 'closesAt'
@@ -122,4 +128,22 @@ export interface AttendanceMark {
   bookingId: string
   slot: string
   present: boolean
+}
+
+/** A session a student was marked absent from. */
+export interface AbsentSession {
+  weekLabel: string
+  /** The booked slot, e.g. "Thứ 2 18h - 20h". */
+  slot: string
+}
+
+/**
+ * A student's missed sessions over every week kept (admins only: the public members list
+ * only has the totals). Matched to the members list by name and first booking.
+ */
+export interface MemberAbsences {
+  zaloName: string
+  firstBookedAt: string
+  /** Newest first; never empty. */
+  absences: AbsentSession[]
 }

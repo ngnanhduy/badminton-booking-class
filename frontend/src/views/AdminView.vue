@@ -2,7 +2,14 @@
 import { computed, defineAsyncComponent, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { CalendarCog, ClipboardCheck, ClipboardList, PanelsTopLeft, UsersRound } from '@lucide/vue'
+import {
+  BookOpen,
+  CalendarCog,
+  ClipboardCheck,
+  ClipboardList,
+  PanelsTopLeft,
+  UsersRound,
+} from '@lucide/vue'
 
 import AdminBookings from '@/components/admin/AdminBookings.vue'
 import StatTiles from '@/components/ui/StatTiles.vue'
@@ -12,6 +19,7 @@ import { useScheduleStore } from '@/stores/schedule'
 // The first tab comes with the page; the others are downloaded when opened (the settings tab
 // brings the date picker, the largest part of the admin page).
 const AdminAttendance = defineAsyncComponent(() => import('@/components/admin/AdminAttendance.vue'))
+const AdminLessons = defineAsyncComponent(() => import('@/components/admin/AdminLessons.vue'))
 const AdminSettings = defineAsyncComponent(() => import('@/components/admin/AdminSettings.vue'))
 const AdminPages = defineAsyncComponent(() => import('@/components/admin/AdminPages.vue'))
 const AdminUsers = defineAsyncComponent(() => import('@/components/admin/AdminUsers.vue'))
@@ -31,6 +39,7 @@ const TABS = [
     icon: ClipboardCheck,
     component: AdminAttendance,
   },
+  { id: 'bai-hoc', labelKey: 'admin.tabLessons', icon: BookOpen, component: AdminLessons },
   { id: 'cai-dat', labelKey: 'admin.tabSettings', icon: CalendarCog, component: AdminSettings },
   { id: 'trang', labelKey: 'admin.tabPages', icon: PanelsTopLeft, component: AdminPages },
   { id: 'quan-tri-vien', labelKey: 'admin.tabUsers', icon: UsersRound, component: AdminUsers },

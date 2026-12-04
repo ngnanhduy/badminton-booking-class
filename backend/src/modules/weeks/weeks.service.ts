@@ -5,7 +5,7 @@ import type { Db, Reader, Tx } from '../../db/client.js'
 import { DEFAULT_WEEK } from '../../db/defaults.js'
 import { attendance, bookings, weeks, type WeekRow } from '../../db/schema.js'
 import { badRequest, conflict, weekNotFound } from '../../lib/errors.js'
-import { countPlaces, keepSlotCapacities } from '../../lib/slots.js'
+import { countPlaces, keepSlotCapacities, keepSlotLessons } from '../../lib/slots.js'
 import { audit } from '../audit/audit.service.js'
 
 /** 'upcoming' = switched on, but the opening time hasn't come yet. */
@@ -106,12 +106,15 @@ export function toWeekSettings(w: WeekRow): WeekSettings {
 /** A week's settings as admins see them. */
 export interface WeekDto extends WeekSettings {
   id: string
+  /** What each class teaches, by slot label (slots without a lesson are left out). */
+  slotLessons: Record<string, string>
   createdAt: string
 }
 
 export const toWeekDto = (w: WeekRow): WeekDto => ({
   id: w.id,
   ...toWeekSettings(w),
+  slotLessons: w.slotLessons,
   createdAt: w.createdAt.toISOString(),
 })
 
@@ -195,6 +198,11 @@ export interface WeekInput {
    * renamed in the same change). Limits of labels the week doesn't have are dropped.
    */
   slotCapacities: Record<string, number>
+  /**
+   * What each class teaches, by label (the new labels when slots are renamed in the same
+   * change). Empty texts and labels the week doesn't have are dropped.
+   */
+  slotLessons: Record<string, string>
   open: boolean
   opensAt: Date | null
   closesAt: Date | null
@@ -216,12 +224,15 @@ type SlotLists = Pick<WeekRow, (typeof SLOT_LISTS)[number]>
 /** Every slot label of a week, in any list. */
 export const weekSlotLabels = (w: SlotLists) => new Set(SLOT_LISTS.flatMap((list) => w[list]))
 
-/** Limits keyed by the new labels of renamed slots (swaps such as A→B, B→A included). */
-function moveSlotCapacities(limits: Record<string, number>, renames: SlotRename[]) {
-  const moved = { ...limits }
+/**
+ * Per-slot values (places, lessons) keyed by the new labels of renamed slots (swaps such as
+ * A→B, B→A included).
+ */
+function moveBySlot<T>(values: Record<string, T>, renames: SlotRename[]) {
+  const moved = { ...values }
   for (const { from } of renames) delete moved[from]
   for (const { from, to } of renames) {
-    if (limits[from]) moved[to] = limits[from]
+    if (values[from]) moved[to] = values[from]
   }
   return moved
 }
@@ -364,6 +375,8 @@ export async function createWeek(
             input.slotCapacities ?? base.slotCapacities,
             weekSlotLabels(slots),
           ),
+          // Each week teaches something new: lessons are never copied from the latest week.
+          slotLessons: keepSlotLessons(input.slotLessons ?? {}, weekSlotLabels(slots)),
           open,
           opensAt,
           closesAt,
@@ -410,11 +423,17 @@ export async function updateWeek(
       const { weekLabel, slotRenames, ...rest } = changes
       // Clients from before session 3 had its own list send only slots2 (used for both).
       if (rest.slots2 && !rest.slots3) rest.slots3 = rest.slots2
-      const slotsChanged = SLOT_LISTS.some((list) => rest[list] !== undefined)
-      if (rest.slotCapacities !== undefined || slotsChanged || slotRenames?.length) {
+      const slotsChanged = SLOT_LISTS.some((list) => rest[list] !== undefined) || !!slotRenames?.length
+      const labels = weekSlotLabels({ ...week, ...rest })
+      if (rest.slotCapacities !== undefined || slotsChanged) {
         // Without new limits, a slot whose time changed keeps its own limit.
-        const limits = rest.slotCapacities ?? moveSlotCapacities(week.slotCapacities, slotRenames ?? [])
-        rest.slotCapacities = keepSlotCapacities(limits, weekSlotLabels({ ...week, ...rest }))
+        const limits = rest.slotCapacities ?? moveBySlot(week.slotCapacities, slotRenames ?? [])
+        rest.slotCapacities = keepSlotCapacities(limits, labels)
+      }
+      if (rest.slotLessons !== undefined || slotsChanged) {
+        // Without new lessons, a slot whose time changed keeps its lesson.
+        const lessons = rest.slotLessons ?? moveBySlot(week.slotLessons, slotRenames ?? [])
+        rest.slotLessons = keepSlotLessons(lessons, labels)
       }
       const [row] = await tx
         .update(weeks)

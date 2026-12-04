@@ -3,6 +3,7 @@ import type {
   AdminUser,
   AttendanceList,
   AttendanceMark,
+  MemberAbsences,
   WeekInput,
   WeekResponse,
   WeekSummary,
@@ -28,6 +29,9 @@ export const adminApi = {
 
   /** The members dashboard of a week (default: current) with each phone/email; audited. */
   listMembers: (week?: string) => request<MemberList>(`/admin/members${query({ week })}`),
+
+  /** Each student's missed sessions over every week kept (absent students only); audited. */
+  listMemberAbsences: () => request<{ members: MemberAbsences[] }>('/admin/members/absences'),
 
   /** Attendance marks of a week (default: the current week). */
   listAttendance: (week?: string) => request<AttendanceList>(`/admin/attendance${query({ week })}`),

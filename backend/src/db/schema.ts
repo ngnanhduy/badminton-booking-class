@@ -49,6 +49,12 @@ export const weeks = pgTable(
      * left out use `capacity`. Only labels of this week's slot lists are kept.
      */
     slotCapacities: jsonb('slot_capacities').$type<Record<string, number>>().notNull().default({}),
+    /**
+     * What each class of the week teaches, by slot label (non-empty text). Slots left out
+     * have no lesson yet. Only labels of this week's slot lists are kept. Not copied to new
+     * weeks.
+     */
+    slotLessons: jsonb('slot_lessons').$type<Record<string, string>>().notNull().default({}),
     /** The admin's registration switch. */
     open: boolean('open').notNull().default(false),
     /** Registration starts at this time (null = as soon as `open`). */

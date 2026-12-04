@@ -99,6 +99,19 @@ export function keepSlotCapacities(
   return kept
 }
 
+/** The lessons of `labels` only, without empty ones (lessons of removed slots are dropped). */
+export function keepSlotLessons(
+  lessons: Record<string, string>,
+  labels: Iterable<string>,
+): Record<string, string> {
+  const kept: Record<string, string> = {}
+  for (const label of labels) {
+    const text = lessons[label]?.trim()
+    if (text) kept[label] = text
+  }
+  return kept
+}
+
 /** Human-readable day of a key returned by slotDay(): "Thứ 2" … "Chủ nhật". */
 export const dayLabel = (day: string) => (day === 'cn' ? 'Chủ nhật' : `Thứ ${day}`)
 

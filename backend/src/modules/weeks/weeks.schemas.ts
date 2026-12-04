@@ -14,6 +14,9 @@ const SlotLabel = z.string().trim().min(1).max(100)
 /** Highest places a slot can have (mirrors the admin form). */
 const MAX_PLACES = 999
 
+/** Longest lesson text for one slot (mirrors the admin form). */
+const MAX_LESSON_LENGTH = 300
+
 /** Settings of a week; every field optional (only the given ones change). */
 export const WeekFields = z
   .object({
@@ -32,6 +35,10 @@ export const WeekFields = z
     slotCapacities: z
       .record(SlotLabel, z.number().int().positive().max(MAX_PLACES))
       .refine((limits) => Object.keys(limits).length <= 200, 'Quá nhiều ca.'),
+    /** What each class teaches, by slot label; empty text = no lesson for that slot. */
+    slotLessons: z
+      .record(SlotLabel, z.string().trim().max(MAX_LESSON_LENGTH))
+      .refine((lessons) => Object.keys(lessons).length <= 200, 'Quá nhiều ca.'),
     open: z.boolean(),
     opensAt: IsoDateTime,
     closesAt: IsoDateTime,

@@ -9,9 +9,10 @@ import { attendanceRate, formatPercent } from '@/utils/members'
  * One student on the members dashboard: name, attendance, and (default slot) details such as
  * their week. From lg it lays out on the columns of the dashboard's header, which a parent sets
  * as `--member-cols` (name, details, attendance). The phone/email shows under the name when the
- * member has one (admins who chose to show them).
+ * member has one (admins who chose to show them). `highlight` tints the row red, e.g. for a
+ * student absent too often (the details should say why, for those who can't see colours).
  */
-const props = defineProps<{ member: Member }>()
+const props = defineProps<{ member: Member; highlight?: boolean }>()
 
 const { t } = useI18n()
 
@@ -57,7 +58,12 @@ const attendanceTitle = computed(() =>
 
 <template>
   <li
-    class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 px-4 py-3 transition-colors hover:bg-zinc-50/80 sm:px-5 lg:grid-cols-(--member-cols) dark:hover:bg-white/[0.02]"
+    class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 px-4 py-3 transition-colors sm:px-5 lg:grid-cols-(--member-cols)"
+    :class="
+      highlight
+        ? 'bg-rose-50/80 shadow-[inset_3px_0_0_var(--color-rose-500)] hover:bg-rose-50 dark:bg-rose-500/[0.07] dark:hover:bg-rose-500/10'
+        : 'hover:bg-zinc-50/80 dark:hover:bg-white/[0.02]'
+    "
   >
     <div class="flex min-w-0 items-center gap-3">
       <span

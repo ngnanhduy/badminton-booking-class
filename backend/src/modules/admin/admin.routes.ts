@@ -9,7 +9,7 @@ import { requireAdmin, type AdminActor } from '../auth/auth.guard.js'
 import { CreateUserBody } from '../auth/auth.schemas.js'
 import { createUser, deleteUser, listUsers, resetPassword } from '../auth/auth.service.js'
 import { deleteBookingById, listBookings, purgeExpiredBookings } from '../bookings/booking.service.js'
-import { listMembers } from '../members/members.service.js'
+import { listMemberAbsences, listMembers } from '../members/members.service.js'
 import { setPages } from '../pages/pages.service.js'
 import { getSchedule } from '../schedule/schedule.service.js'
 import { CreateWeekBody, WeekFields, WeekQuery } from '../weeks/weeks.schemas.js'
@@ -89,6 +89,20 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       detail: { rows: list.members.length },
     })
     return list
+  })
+
+  /**
+   * Each student's missed sessions (week and slot) over every week kept, for the absences
+   * tab of the members page: the public list only has the totals. Audited.
+   */
+  app.get('/members/absences', async (request) => {
+    const members = await listMemberAbsences(deps)
+    await audit(deps.db, {
+      ...by(request),
+      action: 'admin.member_absences',
+      detail: { rows: members.length },
+    })
+    return { members }
   })
 
   app.delete('/bookings/:id', async (request) => {

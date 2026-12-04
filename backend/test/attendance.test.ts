@@ -273,6 +273,63 @@ describe('members dashboard', () => {
     expect(tooLong.statusCode).toBe(400)
   })
 
+  it('lists the sessions each student missed for admins only, newest first and audited', async () => {
+    await book({ count: 2, slots: ['Thứ 2 18h - 20h', 'Thứ 4 18h - 20h'] })
+    await book({ zaloName: 'Hoa', contact: 'hoa@example.com' })
+    const first = await bookingIds()
+    await mark([
+      { bookingId: first['Minh Anh'], slot: 'Thứ 2 18h - 20h', present: false },
+      { bookingId: first['Minh Anh'], slot: 'Thứ 4 18h - 20h', present: false },
+      { bookingId: first['Hoa'], slot: 'Thứ 2 18h - 20h', present: true },
+    ])
+    const firstWeek = (await adminGet('/bookings')).json().weekLabel as string
+
+    // A later week (dated, so it sorts as the newest): Minh Anh (same phone) misses again.
+    await ctx.app.inject({ method: 'PUT', url: '/api/v1/admin/settings', headers: auth, payload: { open: false } })
+    const later = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/v1/admin/weeks',
+      headers: auth,
+      payload: { weekLabel: 'Tuần vắng', startDate: '2099-01-05', open: true },
+    })
+    expect(later.statusCode).toBe(201)
+    await book({ zaloName: 'Minh Anh 2', contact: '+84 912 345 678' })
+    await mark([{ bookingId: (await bookingIds())['Minh Anh 2'], slot: 'Thứ 2 18h - 20h', present: false }])
+
+    const anonymous = await ctx.app.inject({ method: 'GET', url: '/api/v1/admin/members/absences' })
+    expect(anonymous.statusCode).toBe(401)
+    expect(anonymous.body).not.toContain('Minh Anh')
+
+    const res = await adminGet('/members/absences')
+    expect(res.statusCode).toBe(200)
+    expect(res.headers['cache-control']).toBe('no-store')
+    const { members } = res.json() as {
+      members: { zaloName: string; firstBookedAt: string; absences: unknown[] }[]
+    }
+    // Hoa never missed a session: not listed.
+    expect(members).toHaveLength(1)
+    expect(members[0]!.absences).toEqual([
+      { weekLabel: 'Tuần vắng', slot: 'Thứ 2 18h - 20h' },
+      { weekLabel: firstWeek, slot: 'Thứ 4 18h - 20h' },
+      { weekLabel: firstWeek, slot: 'Thứ 2 18h - 20h' },
+    ])
+    expect(Object.keys(members[0]!).sort()).toEqual(['absences', 'firstBookedAt', 'zaloName'])
+
+    // The dashboard matches them to its public list by name and first booking.
+    const pub = await ctx.app.inject({ method: 'GET', url: '/api/v1/members' })
+    const minh = pub.json().members.find((m: { zaloName: string }) => m.zaloName === 'Minh Anh 2')
+    expect(members[0]).toMatchObject({ zaloName: minh.zaloName, firstBookedAt: minh.firstBookedAt })
+    expect(minh.absent).toBe(3)
+    // The public list keeps the totals only.
+    expect(pub.body).not.toContain('absences')
+
+    const logs = await ctx.database.db.select().from(auditLogs)
+    expect(logs.find((l) => l.action === 'admin.member_absences')).toMatchObject({
+      actorId: 'token',
+      detail: { rows: 1 },
+    })
+  })
+
   it('rejects unknown or malformed weeks', async () => {
     const missing = await ctx.app.inject({ method: 'GET', url: '/api/v1/members?week=Kh%C3%B4ng%20c%C3%B3' })
     expect(missing.statusCode).toBe(404)

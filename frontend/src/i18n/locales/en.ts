@@ -154,7 +154,8 @@ const en: Messages = {
     use: 'Use',
     selected: 'Selected',
     unusable: 'Not available',
-    pickRest: "Some times can't be booked this week: choose a slot for the empty session in step 3.",
+    pickRest:
+      "Some times can't be booked this week: choose a slot for the empty session in step 3.",
     dismiss: "No thanks, I'll choose myself",
     reason: {
       notOffered: "isn't offered this week",
@@ -378,6 +379,7 @@ const en: Messages = {
     tabsLabel: 'Admin sections',
     tabBookings: 'Bookings',
     tabAttendance: 'Attendance',
+    tabLessons: 'Lessons',
     tabSettings: 'Class settings',
     tabPages: 'Pages',
     tabUsers: 'Admins',
@@ -433,6 +435,21 @@ const en: Messages = {
     loadFailed: "Couldn't load the attendance list.",
     saveFailed: "Couldn't save attendance. Please try again.",
   },
+  adminLessons: {
+    perWeekHint: 'Each week has its own lessons. A new week starts with none.',
+    title: 'Lesson for each class',
+    intro:
+      'Enter what each class of the week will cover. Leave a class empty if it has no lesson yet.',
+    progress: '{filled}/{n} classes have a lesson',
+    placeholder: 'e.g. Footwork, low serve',
+    students: '{n} student | {n} students',
+    noStudents: 'No students yet',
+    empty: 'This week has no classes',
+    emptyHint: 'Add classes under Class settings → Class times.',
+    save: 'Save lessons',
+    saved: 'Lessons saved.',
+    saveFailed: "Couldn't save the lessons.",
+  },
   checkIn: {
     intro:
       'Enter the phone number or email you booked with to check in to today’s class. You can check in from {minutes} minutes before it starts until it ends.',
@@ -486,6 +503,31 @@ const en: Messages = {
     intro:
       "Who's training which day this week, and each student's attendance. Attendance is taken by the class admins.",
     takeAttendance: 'Take attendance',
+    tabsLabel: 'Member views',
+    tabWeek: 'Week',
+    tabAbsences: 'Absences',
+    tabAbsencesBadge:
+      '{n} student with over {limit} absences | {n} students with over {limit} absences',
+    absences: {
+      statAbsent: 'With absences',
+      statAbsentHint: 'Out of {n} members',
+      statOften: 'Over {limit} absences',
+      statOftenHint: 'Highlighted in red below',
+      statSessions: 'Sessions missed',
+      statSessionsHint: '{rate} of marked sessions',
+      legend:
+        'Students absent from more than {limit} sessions (over all weeks kept) are highlighted in red.',
+      datesAdmin: 'Only admins see which days were missed, and each view is logged.',
+      datesPublic: 'This page shows how many sessions each student missed, not which ones.',
+      datesFailed: "Couldn't load the dates of the missed sessions.",
+      datesLabel: 'Missed',
+      colAbsences: 'Absences',
+      count: '{n} absence | {n} absences',
+      often: 'over {limit} absences',
+      sessionTitle: 'Missed {slot}, week {week}',
+      none: 'No absences yet',
+      noneHint: 'Students marked absent when attendance is taken appear here.',
+    },
     loadFailed: "Couldn't load the members.",
     exportExcel: 'Export to Excel',
     exportTitle: 'Download the member list of the week shown as an Excel file',

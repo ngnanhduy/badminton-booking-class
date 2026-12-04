@@ -180,7 +180,8 @@ function createDemoMembers(currentWeek: string, week: string) {
     ),
     member(
       'Tuấn Hoàng',
-      { weeks: 6, sessions: 12, attended: 9, absent: 3 },
+      // Absent more than ABSENCE_LIMIT times: highlighted on the absences tab.
+      { weeks: 6, sessions: 12, attended: 7, absent: 5 },
       {
         [currentWeek]: { slots: ['Thứ 4 20h - 22h'] },
         [lastWeek]: { slots: ['Thứ 4 20h - 22h'], marks: { 'Thứ 4 20h - 22h': false } },

@@ -14,6 +14,30 @@ export const attendanceRate = (m: Pick<Member, 'attended' | 'absent'>) =>
 export const formatPercent = (value: number | null) =>
   value === null ? '—' : `${Math.round(value * 100)}%`
 
+/** Students absent from more sessions than this, over every week kept, are highlighted. */
+export const ABSENCE_LIMIT = 3
+
+/** Absent from more than ABSENCE_LIMIT sessions over every week kept. */
+export const oftenAbsent = (m: Pick<Member, 'absent'>) => m.absent > ABSENCE_LIMIT
+
+/**
+ * What the dashboard knows a student by: the public list has no ids, and two students with
+ * the same name almost never first booked at the same moment.
+ */
+export const memberKey = (m: Pick<Member, 'zaloName' | 'firstBookedAt'>) =>
+  `${m.zaloName}|${m.firstBookedAt}`
+
+/**
+ * Whether a student matches a search, already trimmed and lowercased: by name, or by
+ * phone/email when shown ("0912 345" finds 0912345678).
+ */
+export function matchesSearch(m: Pick<Member, 'zaloName' | 'contact'>, search: string) {
+  if (!search || m.zaloName.toLocaleLowerCase('vi').includes(search)) return true
+  if (!m.contact) return false
+  const compact = search.replace(/[\s.()-]/g, '')
+  return m.contact.includes(search) || (!!compact && m.contact.includes(compact))
+}
+
 /**
  * The members dashboard as a spreadsheet: one row per student (those booked in the week
  * first, each group in `compare` order), a column per day of the week someone booked with
